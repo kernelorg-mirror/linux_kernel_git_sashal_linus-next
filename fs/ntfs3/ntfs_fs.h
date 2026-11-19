@@ -922,8 +922,6 @@ CLST run_len(const struct runs_tree *run);
 CLST run_get_max_vcn(const struct runs_tree *run);
 
 /* Globals from super.c */
-void *ntfs_set_shared(void *ptr, u32 bytes);
-void *ntfs_put_shared(void *ptr);
 void ntfs_unmap_meta(struct super_block *sb, CLST lcn, CLST len);
 int ntfs_discard(struct ntfs_sb_info *sbi, CLST Lcn, CLST Len);
 

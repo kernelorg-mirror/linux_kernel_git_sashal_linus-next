@@ -194,7 +194,7 @@ static struct {
  * * @ptr - If pointer was saved in shared memory.
  * * NULL - If pointer was not shared.
  */
-void *ntfs_set_shared(void *ptr, u32 bytes)
+static void *ntfs_set_shared(void *ptr, u32 bytes)
 {
 	void *ret = NULL;
 	int i, j = -1;
@@ -229,7 +229,7 @@ void *ntfs_set_shared(void *ptr, u32 bytes)
  * * @ptr - If pointer is not shared anymore.
  * * NULL - If pointer is still shared.
  */
-void *ntfs_put_shared(void *ptr)
+static void *ntfs_put_shared(void *ptr)
 {
 	void *ret = ptr;
 	int i;
