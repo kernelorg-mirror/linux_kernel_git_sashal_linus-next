@@ -1471,13 +1471,6 @@ int ntfs_fiemap(struct inode *inode, struct fiemap_extent_info *fieinfo,
 	if (unlikely(is_bad_ni(ni)))
 		return -EINVAL;
 
-	if (is_compressed(ni)) {
-		/* Unfortunately cp -r incorrectly treats compressed clusters. */
-		ntfs_inode_warn(inode,
-				"fiemap is not supported for compressed file");
-		return -EOPNOTSUPP;
-	}
-
 	if (S_ISDIR(inode->i_mode)) {
 		/* TODO: add support for dirs (ATTR_ALLOC). */
 		ntfs_inode_warn(inode,
@@ -1495,6 +1488,26 @@ int ntfs_fiemap(struct inode *inode, struct fiemap_extent_info *fieinfo,
 	err = iomap_fiemap(inode, fieinfo, start, len, &ntfs_iomap_ops);
 
 	inode_unlock_shared(inode);
+
+	/*
+	 * iomap_fiemap does not process FIEMAP_EXTENT_ENCODED.
+	 * Correct extents for compressed files after iomap_fiemap.
+	 */
+	if (!err && fieinfo->fi_extents_mapped && is_compressed(ni)) {
+		u64 lbo;
+		u32 k, fe_flags;
+		struct fiemap_extent __user *fe = fieinfo->fi_extents_start;
+
+		for (k = 0; k < fieinfo->fi_extents_mapped; k++, fe++) {
+			get_user(lbo, &fe->fe_physical);
+			if (lbo == COMPRESSED_LBO) {
+				get_user(fe_flags, &fe->fe_flags);
+				fe_flags |= FIEMAP_EXTENT_ENCODED;
+				put_user(fe_flags, &fe->fe_flags);
+			}
+		}
+	}
+
 	return err;
 }
 

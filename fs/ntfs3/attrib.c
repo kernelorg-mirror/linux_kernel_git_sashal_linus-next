@@ -930,8 +930,14 @@ int attr_data_get_block(struct ntfs_inode *ni, CLST vcn, CLST clen, CLST *lcn,
 	}
 	up_read(&ni->file.run_lock);
 
-	if (*len && (*lcn != SPARSE_LCN || !new))
-		return 0; /* Fast normal way without allocation. */
+	if (*len && (*lcn != SPARSE_LCN || !new)) {
+		if (!is_compressed(ni) ||
+		    (run_lookup_entry_cmpr(&ni->file.run, vcn, lcn, len) &&
+		     *len && (*lcn != SPARSE_LCN || !new))) {
+			/* Use cached pair [lcn + len). */
+			return 0;
+		}
+	}
 
 	/* No cluster in cache or we need to allocate cluster in hole. */
 	ni_lock(ni);
@@ -973,8 +979,14 @@ again:
 		*len = 0;
 
 	if (*len) {
-		if (*lcn != SPARSE_LCN || !new)
-			goto out; /* normal way without allocation. */
+		if (*lcn != SPARSE_LCN || !new) {
+			if (!is_compressed(ni) ||
+			    (run_lookup_entry_cmpr(&ni->file.run, vcn, lcn,
+						   len) &&
+			     *len && (*lcn != SPARSE_LCN || !new))) {
+				goto out; /* normal way without allocation. */
+			}
+		}
 		if (clen > *len)
 			clen = *len;
 	}

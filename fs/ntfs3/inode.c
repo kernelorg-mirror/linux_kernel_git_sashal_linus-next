@@ -1033,11 +1033,14 @@ static int ntfs_iomap_begin(struct inode *inode, loff_t offset, loff_t length,
 	iomap->length = ((loff_t)clen << cluster_bits) - off;
 
 	if (lcn == COMPRESSED_LCN) {
-		/* should never be here. */
-		return -EOPNOTSUPP;
-	}
-
-	if (lcn == DELALLOC_LCN) {
+		if (!(flags & IOMAP_REPORT)) {
+			/* should never be here. */
+			return -EOPNOTSUPP;
+		}
+		/* special value for report. */
+		iomap->addr = COMPRESSED_LBO;
+		iomap->type = IOMAP_MAPPED;
+	} else if (lcn == DELALLOC_LCN) {
 		iomap->type = IOMAP_DELALLOC;
 		iomap->addr = IOMAP_NULL_ADDR;
 	} else {
@@ -1051,10 +1054,6 @@ static int ntfs_iomap_begin(struct inode *inode, loff_t offset, loff_t length,
 		if (lcn == SPARSE_LCN) {
 			iomap->addr = IOMAP_NULL_ADDR;
 			iomap->type = IOMAP_HOLE;
-			//			if (IOMAP_ZERO == flags && !off) {
-			//				iomap->length = (endbyte - offset) &
-			//						sbi->cluster_mask_inv;
-			//			}
 		} else if (endbyte <= ni->i_valid) {
 			iomap->type = IOMAP_MAPPED;
 		} else if (offset < ni->i_valid) {
