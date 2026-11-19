@@ -2947,37 +2947,9 @@ loff_t ni_seek_data_or_hole(struct ntfs_inode *ni, loff_t offset, bool data)
 			return ni->vfs_inode.i_size;
 		}
 
-		if (data) {
-			/*
-			 * Adjust the file offset to the next location in the file greater than
-			 * or equal to offset containing data. If offset points to data, then
-			 * the file offset is set to offset.
-			 */
-			if (lcn != SPARSE_LCN) {
-				/* Normal cluster. */
-				break;
-			}
-
-			if ((ni->std_fa & FILE_ATTRIBUTE_COMPRESSED) &&
-			    (vcn & (NTFS_LZNT_CLUSTERS - 1))) {
-				/* Compressed cluster in compressed frame. */
-				break;
-			}
-		} else {
-			/*
-			 * Adjust the file offset to the next hole in the file greater than or
-			 * equal to offset. If offset points into the middle of a hole, then the
-			 * file offset is set to offset. If there is no hole past offset, then the
-			 * file offset is adjusted to the end of the file
-			 * (i.e., there is an implicit hole at the end of any file).
-			 */
-			if (lcn == SPARSE_LCN &&
-			    /* native compression hole begins at aligned vcn. */
-			    (!(ni->std_fa & FILE_ATTRIBUTE_COMPRESSED) ||
-			     !(vcn & (NTFS_LZNT_CLUSTERS - 1)))) {
-				/* Hole in sparsed or compressed file frame. */
-				break;
-			}
+		if (data == (lcn != SPARSE_LCN)) {
+			/* sutable for hole and data */
+			break;
 		}
 	}
 
