@@ -1254,7 +1254,7 @@ read_boot:
 	sbi->maxbytes_sparse = MAX_LFS_FILESIZE;
 	sb->s_maxbytes = MAX_LFS_FILESIZE;
 #else
-	/* 
+	/*
 	 * Maximum size for sparse file:
 	 * 16 aligned up clusters should fit in 32 bits.
 	 * xfstest 308 on sparse file.

@@ -3035,8 +3035,8 @@ static inline bool check_if_alloc_index(const struct INDEX_HDR *hdr,
 	return true;
 }
 
-static inline bool calc_log_buffer_size(u32 min_bytes, u64 data_bytes,
-					u16 roff, bool align, u32 *bytes)
+static inline bool calc_log_buffer_size(u32 min_bytes, u64 data_bytes, u16 roff,
+					bool align, u32 *bytes)
 {
 	u64 bytes64 = min_bytes ? min_bytes : data_bytes;
 

@@ -436,6 +436,7 @@ static int ntfs_file_mmap_prepare(struct vm_area_desc *desc)
 			bool new;
 
 			for (; vcn < end; vcn += len) {
+				/* zero new clusters. */
 				err = attr_data_get_block(ni, vcn, 1, &lcn,
 							  &len, &new, true,
 							  NULL, false);

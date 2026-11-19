@@ -494,11 +494,11 @@ static int ni_repack(struct ntfs_inode *ni)
 	int err = 0;
 	struct ntfs_sb_info *sbi = ni->mi.sbi;
 	struct mft_inode *mi, *mi_p = NULL;
-	struct ATTRIB *attr = NULL, *attr_p;
-	struct ATTR_LIST_ENTRY *le = NULL, *le_p;
+	struct ATTRIB *attr = NULL, *attr_p = NULL;
+	struct ATTR_LIST_ENTRY *le = NULL, *le_p = NULL;
 	CLST alloc = 0;
 	u8 cluster_bits = sbi->cluster_bits;
-	CLST svcn, evcn = 0, svcn_p, evcn_p, next_svcn;
+	CLST svcn, evcn = 0, svcn_p = 0, evcn_p = 0, next_svcn;
 	u32 roff, rs = sbi->record_size;
 	struct runs_tree run;
 
@@ -2859,9 +2859,10 @@ int ni_rename(struct ntfs_inode *dir_ni, struct ntfs_inode *new_dir_ni,
 		err = ni_add_name(new_dir_ni, ni, new_de);
 		if (!err) {
 			err = ni_remove_name(dir_ni, ni, de, &de2, &undo);
-			if (err &&
-			    ni_remove_name(new_dir_ni, ni, new_de, &de2, &undo))
+			if (err && ni_remove_name(new_dir_ni, ni, new_de, &de2,
+						  &undo)) {
 				_ntfs_bad_inode(&ni->vfs_inode);
+			}
 		}
 	} else {
 		/*
@@ -2871,8 +2872,9 @@ int ni_rename(struct ntfs_inode *dir_ni, struct ntfs_inode *new_dir_ni,
 		if (!err) {
 			err = ni_add_name(new_dir_ni, ni, new_de);
 			if (err &&
-			    !ni_remove_name_undo(dir_ni, ni, de, de2, undo))
+			    !ni_remove_name_undo(dir_ni, ni, de, de2, undo)) {
 				_ntfs_bad_inode(&ni->vfs_inode);
+			}
 		}
 	}
 
@@ -3327,7 +3329,6 @@ int ni_allocate_da_blocks_locked(struct ntfs_inode *ni)
 		 * Sparse file allocates clusters in 'attr_data_get_block_locked'
 		 */
 		while (run_get_entry(&ni->file.run_da, 0, &vcn, &lcn, &clen)) {
-			/* TODO: zero=true? */
 			err = attr_data_get_block_locked(ni, vcn, clen, &lcn,
 							 &alen, &new, true,
 							 NULL, true);
@@ -3391,7 +3392,7 @@ ssize_t ni_query_ads(struct ntfs_inode *ni, loff_t *pos, struct iov_iter *iter)
 			break;
 		}
 
-		/* 
+		/*
 		 * err is the length of ADS name in bytes.
 		 * Copy pseudo data interval [vbo, err + 1).
 		 * into 'iter': [*pos, bytes)

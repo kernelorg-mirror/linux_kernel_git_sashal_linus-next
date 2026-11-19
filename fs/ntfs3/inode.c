@@ -688,6 +688,10 @@ static int ntfs_set_inode(struct inode *inode, void *data)
 	return 0;
 }
 
+/*
+ * flags - LOOKUP_CREATE
+ *         It comes from ntfs_lookup(flags) -> dir_search_flags(flags)
+ */
 struct inode *ntfs_iget5_flags(struct super_block *sb,
 			       const struct MFT_REF *ref,
 			       const struct cpu_str *name, u32 flags)

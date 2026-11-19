@@ -2625,9 +2625,9 @@ int attr_insert_range(struct ntfs_inode *ni, u64 vbo, u64 bytes)
 			goto bad_inode;
 		}
 
-		data = resident_data(attr_b);
-		memmove(data + vbo + bytes, data + vbo, data_size - vbo);
-		memset(data + vbo, 0, bytes);
+		data = resident_data(attr_b) + vbo;
+		memmove(data + bytes, data, data_size - vbo);
+		memset(data, 0, bytes);
 		if (vbo <= ni->i_valid)
 			ni->i_valid += bytes;
 		goto out;
