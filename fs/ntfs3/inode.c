@@ -891,7 +891,7 @@ static void ntfs_readahead(struct readahead_control *rac)
 	iomap_readahead(&ntfs_iomap_ops, &ctx, NULL);
 }
 
-int ntfs_set_size(struct inode *inode, u64 new_size)
+int ntfs_set_size(struct inode *inode, u64 new_size, bool keep_alloc)
 {
 	struct super_block *sb = inode->i_sb;
 	struct ntfs_sb_info *sbi = sb->s_fs_info;
@@ -915,9 +915,24 @@ int ntfs_set_size(struct inode *inode, u64 new_size)
 	if (new_size < ni->i_valid)
 		ni->i_valid = new_size;
 
-	/* last 'true' means keep preallocated. */
 	err = attr_set_size(ni, ATTR_DATA, ni->file.ads.name, ni->file.ads.len,
-			    &ni->file.run, new_size, &ni->i_valid, true);
+			    &ni->file.run, new_size, &ni->i_valid, keep_alloc);
+	if (err == -ENOSPC && sbi->options->delalloc) {
+		/* 
+		 * xfstest 103: When delalloc is active, 
+		 * the code makes a pessimistic estimate of available space.
+		 */
+		err = ni_allocate_da_blocks_locked(ni);
+		if (!err) {
+			/* Try again without delalloc. */
+			/* TODO: ni->disable_delalloc vs new argument? */
+			ni->disable_delalloc = true;
+			err = attr_set_size(ni, ATTR_DATA, ni->file.ads.name,
+					    ni->file.ads.len, &ni->file.run,
+					    new_size, &ni->i_valid, keep_alloc);
+			ni->disable_delalloc = false;
+		}
+	}
 
 	up_write(&ni->file.run_lock);
 	ni_unlock(ni);
@@ -956,8 +971,6 @@ static int ntfs_iomap_begin(struct inode *inode, loff_t offset, loff_t length,
 	int err;
 	CLST lcn, clen, clen_max = 1;
 	bool new_clst = false;
-	bool no_da;
-	bool zero = false;
 
 	trace_ntfs3_iomap_begin(inode, offset, length, flags);
 	if (unlikely(ntfs3_forced_shutdown(sbi->sb)))
@@ -984,10 +997,10 @@ static int ntfs_iomap_begin(struct inode *inode, loff_t offset, loff_t length,
 	 * NOTE: attr_data_get_block allocates clusters only for sparse file.
 	 * Normal file allocates clusters in attr_set_size.
 	 */
-	no_da = flags == (IOMAP_DIRECT | IOMAP_WRITE) || srcmap == WB_NO_DA;
-
 	err = attr_data_get_block(ni, vcn, clen_max, &lcn, &clen,
-				  rw ? &new_clst : NULL, zero, &res, no_da);
+				  rw ? &new_clst : NULL, false, &res,
+				  srcmap == WB_NO_DA || flags == (IOMAP_DIRECT |
+								  IOMAP_WRITE));
 
 	if (err) {
 		return err;

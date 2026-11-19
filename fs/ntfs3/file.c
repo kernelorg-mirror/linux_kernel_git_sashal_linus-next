@@ -659,18 +659,6 @@ static long ntfs_fallocate(struct file *file, int mode, loff_t vbo, loff_t len)
 				goto out;
 		}
 
-		/* generic/213: expected -ENOSPC instead of -EFBIG. */
-		if (!is_supported_holes) {
-			loff_t to_alloc = new_size - inode_get_bytes(inode);
-
-			if (to_alloc > 0 &&
-			    (to_alloc >> cluster_bits) >
-				    wnd_zeroes(&sbi->used.bitmap)) {
-				err = -ENOSPC;
-				goto out;
-			}
-		}
-
 		err = inode_newsize_ok(inode, new_size);
 		if (err)
 			goto out;
@@ -679,7 +667,11 @@ static long ntfs_fallocate(struct file *file, int mode, loff_t vbo, loff_t len)
 			/*
 			 * Allocate clusters, do not change 'valid' size.
 			 */
-			err = ntfs_set_size(inode, new_size);
+			err = ntfs_set_size(inode, new_size, false);
+			/* generic/213: expected -ENOSPC instead of -EFBIG. */
+			if (!is_supported_holes && -EFBIG == err) {
+				err = -ENOSPC;
+			}
 			if (err)
 				goto out;
 		}
@@ -694,16 +686,37 @@ static long ntfs_fallocate(struct file *file, int mode, loff_t vbo, loff_t len)
 			 * Allocate and zero new clusters.
 			 */
 			for (; vcn < cend; vcn += clen) {
+				/* zero new clusters. */
 				err = attr_data_get_block(ni, vcn, cend - vcn,
 							  &lcn, &clen, &new,
 							  true, NULL, false);
+				if (err == -ENOSPC && sbi->options->delalloc) {
+					/* 
+					 * xfstest 103: When delalloc is active, 
+					 * the code makes a pessimistic estimate of available space.
+					 */
+					down_write(&ni->file.run_lock);
+					err = ni_allocate_da_blocks_locked(ni);
+					up_write(&ni->file.run_lock);
+					if (!err) {
+						/* Try again without delalloc. */
+						/* TODO: ni->disable_delalloc vs new argument? */
+						ni->disable_delalloc = true;
+						err = attr_data_get_block(
+							ni, vcn, cend - vcn,
+							&lcn, &clen, &new, true,
+							NULL, false);
+						ni->disable_delalloc = false;
+					}
+				}
 				if (err)
 					goto out;
 			}
 		}
 
 		if (mode & FALLOC_FL_KEEP_SIZE) {
-			err = ntfs_set_size(inode, i_size);
+			/* keep allocated. */
+			err = ntfs_set_size(inode, i_size, true);
 			if (err)
 				goto out;
 		}
@@ -764,8 +777,7 @@ int ntfs_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
 
 		if (newsize != oldsize) {
 			truncate_setsize(inode, newsize);
-
-			err = ntfs_set_size(inode, newsize);
+			err = ntfs_set_size(inode, newsize, false);
 			if (err) {
 				i_size_write(inode, oldsize);
 				goto out;
@@ -1316,7 +1328,7 @@ static ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 		 * Normal files: increase file size, allocate space.
 		 * Sparse/Compressed: increase file size. No space allocated.
 		 */
-		ret = ntfs_set_size(inode, endbyte);
+		ret = ntfs_set_size(inode, endbyte, true);
 		if (ret)
 			goto out;
 	}

@@ -293,6 +293,11 @@ bool run_lookup_entry_cmpr(const struct runs_tree *run, CLST vcn, CLST *lcn,
 	} else {
 		/* case (3) */
 		*lcn = COMPRESSED_LCN;
+		/* 
+		 * Return one compressed frame.
+		 * TODO: check for consecutive compressed frames
+		 * to return several compressed frames in one time (fiemap).
+		 */
 		*len = NTFS_LZNT_CLUSTERS - dvcn;
 	}
 	return true;

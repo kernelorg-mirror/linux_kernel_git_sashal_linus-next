@@ -781,15 +781,15 @@ static int ntfs_statfs(struct dentry *dentry, struct kstatfs *buf)
 	struct super_block *sb = dentry->d_sb;
 	struct ntfs_sb_info *sbi = sb->s_fs_info;
 	struct wnd_bitmap *wnd = &sbi->used.bitmap;
-	CLST da_clusters = ntfs_get_da(sbi);
+	CLST da = ntfs_get_da(sbi);
 
 	buf->f_type = sb->s_magic;
 	buf->f_bsize = buf->f_frsize = sbi->cluster_size;
 	buf->f_blocks = wnd->nbits;
 
 	buf->f_bfree = wnd_zeroes(wnd);
-	if (buf->f_bfree > da_clusters) {
-		buf->f_bfree -= da_clusters;
+	if (buf->f_bfree > da) {
+		buf->f_bfree -= da;
 	} else {
 		buf->f_bfree = 0;
 	}

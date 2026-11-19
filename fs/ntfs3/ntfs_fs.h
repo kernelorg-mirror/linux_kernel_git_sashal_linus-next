@@ -135,11 +135,14 @@ struct ntfs_buffers {
 	u32 off;
 };
 
+/* Hints for attr_allocate_clusters. */
 enum ALLOCATE_OPT {
-	ALLOCATE_DEF = 0, // Allocate all clusters.
+	ALLOCATE_DEF = 0,
 	ALLOCATE_MFT = 1, // Allocate for MFT.
 	ALLOCATE_ZERO = 2, // Zeroout new allocated clusters.
-	ALLOCATE_ONE_FR = 4, // Allocate one fragment only.
+	ALLOCATE_ADD_DA = 8, // Just add delay clusters.
+	ALLOCATE_USE_DA = 0x10, // Allocate delay clusters.
+	ALLOCATE_ESTIMATE = 0x20, // No allocate, estimate (+1 mft record)
 };
 
 enum bitmap_mutex_classes {
@@ -400,16 +403,26 @@ struct ntfs_inode {
 	/* Keep track of FS_NODUMP_FL. */
 	u8 nodump;
 
+	/* true when delalloc should be disabled. */
+	u8 disable_delalloc;
+
 	union {
 		struct ntfs_index dir;
 		struct {
 			struct rw_semaphore run_lock;
-			/* Unpacked runs from just one record. */
+			/*
+			 * Unpacked runs from just one record.
+			 * 'run' trims head or tail to avoid a lot of memory usage.
+			 */
 			struct runs_tree run;
+
 			/*
 			 * Pairs [vcn, len] for all delay allocated clusters.
 			 * Normal file always contains delayed clusters in one fragment.
 			 * TODO: use 2 CLST per pair instead of 3.
+			 * 'run_da' never trims head or tail!
+			 * sparse file + delalloc potentially uses a lot of memory.
+			 * TODO: stop delalloc for files with 100+ 'run_da' fragments?
 			 */
 			struct runs_tree run_da;
 #ifdef CONFIG_NTFS3_LZX_XPRESS
@@ -472,7 +485,7 @@ int attr_make_nonresident(struct ntfs_inode *ni, struct ATTRIB *attr,
 int attr_set_size_ex(struct ntfs_inode *ni, enum ATTR_TYPE type,
 		     const __le16 *name, u8 name_len, struct runs_tree *run,
 		     u64 new_size, const u64 *new_valid, bool keep_alloc,
-		     struct ATTRIB **ret, bool no_da);
+		     struct ATTRIB **ret, bool use_da);
 static inline int attr_set_size(struct ntfs_inode *ni, enum ATTR_TYPE type,
 				const __le16 *name, u8 name_len,
 				struct runs_tree *run, u64 new_size,
@@ -483,10 +496,10 @@ static inline int attr_set_size(struct ntfs_inode *ni, enum ATTR_TYPE type,
 }
 int attr_data_get_block(struct ntfs_inode *ni, CLST vcn, CLST clen, CLST *lcn,
 			CLST *len, bool *new, bool zero, void **res,
-			bool no_da);
+			bool use_da);
 int attr_data_get_block_locked(struct ntfs_inode *ni, CLST vcn, CLST clen,
 			       CLST *lcn, CLST *len, bool *new, bool zero,
-			       void **res, bool no_da);
+			       void **res, bool use_da);
 int attr_data_write_resident(struct ntfs_inode *ni, struct folio *folio);
 int attr_load_runs_vcn(struct ntfs_inode *ni, enum ATTR_TYPE type,
 		       const __le16 *name, u8 name_len, struct runs_tree *run,
@@ -658,9 +671,14 @@ int ntfs_extend_init(struct ntfs_sb_info *sbi);
 int ntfs_loadlog_and_replay(struct ntfs_inode *ni, struct ntfs_sb_info *sbi);
 int ntfs_look_for_free_space(struct ntfs_sb_info *sbi, CLST lcn, CLST len,
 			     CLST *new_lcn, CLST *new_len,
-			     enum ALLOCATE_OPT opt);
-bool ntfs_check_free_space(struct ntfs_sb_info *sbi, CLST clen, CLST mlen,
-			   bool da);
+			     enum ALLOCATE_OPT opt, struct runs_tree *run_da,
+			     CLST vcn);
+static inline int ntfs_estimate_free_space(struct ntfs_sb_info *sbi)
+{
+	/* Check for 1 free cluster and 1 free mft record. */
+	return ntfs_look_for_free_space(sbi, 1, 1, NULL, NULL,
+					ALLOCATE_ESTIMATE, NULL, 0);
+}
 int ntfs_look_free_mft(struct ntfs_sb_info *sbi, CLST *rno, bool mft,
 		       struct ntfs_inode *ni, struct mft_inode **mi);
 void ntfs_mark_rec_free(struct ntfs_sb_info *sbi, CLST rno, bool is_mft);
@@ -802,7 +820,7 @@ static inline struct inode *ntfs_iget5(struct super_block *sb,
 {
 	return ntfs_iget5_flags(sb, ref, name, 0);
 }
-int ntfs_set_size(struct inode *inode, u64 new_size);
+int ntfs_set_size(struct inode *inode, u64 new_size, bool keep_alloc);
 int ntfs3_write_inode(struct inode *inode, struct writeback_control *wbc);
 int ntfs_sync_inode(struct inode *inode);
 int inode_read_data(struct inode *inode, void *data, size_t bytes);
