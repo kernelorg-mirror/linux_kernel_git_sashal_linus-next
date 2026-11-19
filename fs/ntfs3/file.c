@@ -275,6 +275,10 @@ int ntfs_getattr(const struct mnt_idmap *idmap, const struct path *path,
 	if (unlikely(is_bad_ni(ni)))
 		return -EINVAL;
 
+	/* Step 1: get the default stat. */
+	generic_fillattr(idmap, request_mask, inode, stat);
+
+	/* Step 2: correct stat. */
 	stat->result_mask |= STATX_BTIME;
 	stat->btime = ni->i_crtime;
 	stat->blksize = ni->mi.sbi->cluster_size; /* 512, 1K, ..., 2M */
@@ -288,16 +292,17 @@ int ntfs_getattr(const struct mnt_idmap *idmap, const struct path *path,
 	if (ni->nodump)
 		stat->attributes |= STATX_ATTR_NODUMP;
 
-	if (is_compressed(ni))
+	if (is_compressed(ni)) {
+		/* 16 clusters per compressed frame. */
 		stat->attributes |= STATX_ATTR_COMPRESSED;
+		stat->blksize <<= NTFS_LZNT_CUNIT;
+	}
 
 	if (is_encrypted(ni))
 		stat->attributes |= STATX_ATTR_ENCRYPTED;
 
 	stat->attributes_mask |= STATX_ATTR_COMPRESSED | STATX_ATTR_ENCRYPTED |
 				 STATX_ATTR_IMMUTABLE | STATX_ATTR_APPEND | STATX_ATTR_NODUMP;
-
-	generic_fillattr(idmap, request_mask, inode, stat);
 
 	return 0;
 }
