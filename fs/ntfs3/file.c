@@ -1269,7 +1269,7 @@ static ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 	struct file *file = iocb->ki_filp;
 	struct inode *inode = file_inode(file);
 	struct ntfs_inode *ni = ntfs_i(inode);
-	loff_t vbo, endbyte;
+	loff_t vbo, endbyte, i_valid;
 	ssize_t ret, err;
 
 	trace_ntfs3_file_write_iter(iocb, from);
@@ -1279,6 +1279,7 @@ static ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 			return -EAGAIN;
 		inode_lock(inode);
 	}
+	i_valid = ni->i_valid;
 
 	ret = check_write_restriction(inode);
 	if (ret)
@@ -1369,7 +1370,7 @@ static ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 						&ntfs_iomap_folio_ops, NULL);
 		if (err < 0) {
 			ret = err;
-			goto out;
+			goto undo_di;
 		}
 
 		/*
@@ -1385,13 +1386,20 @@ static ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
 						   endbyte);
 		if (err) {
 			ret = err;
-			goto out;
+			goto undo_di;
 		}
 
 		invalidate_mapping_pages(inode->i_mapping, vbo >> PAGE_SHIFT,
 					 endbyte >> PAGE_SHIFT);
 	}
 
+undo_di:
+	if (ret < 0) {
+		/*
+		 * Undo valid size growing (xfstest 252).
+		 */
+		ni->i_valid = iocb->ki_pos > i_valid ? iocb->ki_pos : i_valid;
+	}
 out:
 	inode_unlock(inode);
 
