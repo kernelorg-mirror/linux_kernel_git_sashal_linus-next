@@ -17,46 +17,6 @@
 #include <trace/events/ntfs3.h>
 
 /*
- * You can set external NTFS_MIN_LOG2_OF_CLUMP/NTFS_MAX_LOG2_OF_CLUMP to manage
- * preallocate algorithm.
- */
-#ifndef NTFS_MIN_LOG2_OF_CLUMP
-#define NTFS_MIN_LOG2_OF_CLUMP 16
-#endif
-
-#ifndef NTFS_MAX_LOG2_OF_CLUMP
-#define NTFS_MAX_LOG2_OF_CLUMP 26
-#endif
-
-// 16M
-#define NTFS_CLUMP_MIN (1 << (NTFS_MIN_LOG2_OF_CLUMP + 8))
-// 16G
-#define NTFS_CLUMP_MAX (1ull << (NTFS_MAX_LOG2_OF_CLUMP + 8))
-
-static inline u64 get_pre_allocated(u64 size)
-{
-	u32 clump;
-	u8 align_shift;
-	u64 ret;
-
-	if (size <= NTFS_CLUMP_MIN) {
-		clump = 1 << NTFS_MIN_LOG2_OF_CLUMP;
-		align_shift = NTFS_MIN_LOG2_OF_CLUMP;
-	} else if (size >= NTFS_CLUMP_MAX) {
-		clump = 1 << NTFS_MAX_LOG2_OF_CLUMP;
-		align_shift = NTFS_MAX_LOG2_OF_CLUMP;
-	} else {
-		align_shift = NTFS_MIN_LOG2_OF_CLUMP - 1 +
-			      __ffs(size >> (8 + NTFS_MIN_LOG2_OF_CLUMP));
-		clump = 1u << align_shift;
-	}
-
-	ret = (((size + clump - 1) >> align_shift)) << align_shift;
-
-	return ret;
-}
-
-/*
  * attr_load_runs - Load all runs stored in @attr.
  */
 static int attr_load_runs(struct ATTRIB *attr, struct ntfs_inode *ni,
@@ -166,26 +126,17 @@ out:
  */
 int attr_allocate_clusters(struct ntfs_sb_info *sbi, struct runs_tree *run,
 			   struct runs_tree *run_da, CLST vcn, CLST lcn,
-			   CLST len, CLST *pre_alloc, enum ALLOCATE_OPT opt,
-			   CLST *alen, const size_t fr, CLST *new_lcn,
-			   CLST *new_len)
+			   CLST len, enum ALLOCATE_OPT opt, CLST *alen,
+			   size_t fr, CLST *new_lcn, CLST *new_len)
 {
 	int err;
-	CLST flen, vcn0 = vcn, pre = pre_alloc ? *pre_alloc : 0;
+	CLST flen, vcn0 = vcn;
 	size_t cnt = run->count;
 
 	trace_ntfs3_attr_allocate_clusters(sbi->sb, vcn, lcn, len, opt);
 
 	for (;;) {
-		err = ntfs_look_for_free_space(sbi, lcn, len + pre, &lcn, &flen,
-					       opt);
-
-		if (err == -ENOSPC && pre) {
-			pre = 0;
-			if (pre_alloc)
-				*pre_alloc = 0;
-			continue;
-		}
+		err = ntfs_look_for_free_space(sbi, lcn, len, &lcn, &flen, opt);
 
 		if (err == -ENOSPC && new_len && vcn - vcn0) {
 			/* Keep already allocated clusters. */
@@ -312,7 +263,7 @@ int attr_make_nonresident(struct ntfs_inode *ni, struct ATTRIB *attr,
 	} else {
 		const char *data = resident_data(attr);
 
-		err = attr_allocate_clusters(sbi, run, NULL, 0, 0, len, NULL,
+		err = attr_allocate_clusters(sbi, run, NULL, 0, 0, len,
 					     ALLOCATE_DEF, &alen, 0, NULL,
 					     NULL);
 		if (err)
@@ -436,11 +387,11 @@ static int attr_set_size_res(struct ntfs_inode *ni, struct ATTRIB *attr,
  *   - Sparse/compressed: No allocated clusters.
  *   - Normal: Append allocated and preallocated new clusters.
  * Shrink:
- *   - No deallocate if @keep_prealloc is set.
+ *   - No deallocate if @keep_alloc is set.
  */
 int attr_set_size_ex(struct ntfs_inode *ni, enum ATTR_TYPE type,
 		     const __le16 *name, u8 name_len, struct runs_tree *run,
-		     u64 new_size, const u64 *new_valid, bool keep_prealloc,
+		     u64 new_size, const u64 *new_valid, bool keep_alloc,
 		     struct ATTRIB **ret, bool no_da)
 {
 	int err = 0;
@@ -474,11 +425,11 @@ again:
 		goto bad_inode;
 	}
 
-	trace_ntfs3_attr_set_size_ex(&ni->vfs_inode, le32_to_cpu(type),
-				     attr_b->non_res ?
-					     le64_to_cpu(attr_b->nres.data_size) :
-					     le32_to_cpu(attr_b->res.data_size),
-				     new_size, keep_prealloc, no_da);
+	trace_ntfs3_attr_set_size_ex(
+		&ni->vfs_inode, le32_to_cpu(type),
+		attr_b->non_res ? le64_to_cpu(attr_b->nres.data_size) :
+				  le32_to_cpu(attr_b->res.data_size),
+		new_size, keep_alloc, no_da);
 
 	if (!attr_b->non_res) {
 		err = attr_set_size_res(ni, attr_b, le_b, mi_b, new_size, run,
@@ -500,7 +451,7 @@ again:
 	align = sbi->cluster_size;
 	if (is_ext) {
 		align <<= attr_b->nres.c_unit;
-		keep_prealloc = false;
+		keep_alloc = false;
 		da = false;
 	}
 
@@ -514,7 +465,7 @@ again_1:
 	new_alloc = (new_size + align - 1) & ~(u64)(align - 1);
 	new_alen = new_alloc >> cluster_bits;
 
-	if (keep_prealloc && new_size < old_size) {
+	if (keep_alloc && new_size < old_size) {
 		attr_b->nres.data_size = cpu_to_le64(new_size);
 		mi_b->dirty = dirty = true;
 		goto ok;
@@ -537,7 +488,7 @@ again_1:
 		}
 	}
 
-	if (!keep_prealloc && run_da && run_da->count &&
+	if (!keep_alloc && run_da && run_da->count &&
 	    (vcn = run_get_max_vcn(run_da), new_alen < vcn)) {
 		/* Shrink delayed clusters. */
 
@@ -611,22 +562,7 @@ next_le:
 		to_allocate = new_alen - old_alen;
 add_alloc_in_same_attr_seg:
 		lcn = 0;
-		if (is_mft) {
-			/* MFT allocates clusters from MFT zone. */
-			pre_alloc = 0;
-		} else if (is_ext) {
-			/* No preallocate for sparse/compress. */
-			pre_alloc = 0;
-		} else if (pre_alloc == -1) {
-			pre_alloc = 0;
-			if (type == ATTR_DATA && !name_len &&
-			    sbi->options->prealloc) {
-				pre_alloc = bytes_to_cluster(
-						    sbi, get_pre_allocated(
-								 new_size)) -
-					    new_alen;
-			}
-
+		if (!is_mft && !is_ext && !done) {
 			/* Get the last LCN to allocate from. */
 			if (old_alen &&
 			    !run_lookup_entry(run, vcn, &lcn, NULL, NULL)) {
@@ -661,7 +597,6 @@ add_alloc_in_same_attr_seg:
 			/* ~3 bytes per fragment. */
 			err = attr_allocate_clusters(
 				sbi, run, run_da, vcn, lcn, to_allocate,
-				&pre_alloc,
 				is_mft ? ALLOCATE_MFT : ALLOCATE_DEF, &alen,
 				is_mft ? 0 :
 					 (sbi->record_size -
@@ -779,8 +714,7 @@ pack_runs:
 		goto again_1;
 	}
 
-	if (new_size != old_size ||
-	    (new_alloc != old_alloc && !keep_prealloc)) {
+	if (new_size != old_size || (new_alloc != old_alloc && !keep_alloc)) {
 		/*
 		 * Truncate clusters. In simple case we have to:
 		 *  - update packed run in 'mi'
@@ -1259,7 +1193,6 @@ again:
 
 	/* Allocate and zeroout new clusters. */
 	err = attr_allocate_clusters(sbi, run, run_da, vcn, hint + 1, to_alloc,
-				     NULL,
 				     zero ? ALLOCATE_ZERO : ALLOCATE_ONE_FR,
 				     len, fr, lcn, len);
 	if (err)
@@ -1907,7 +1840,7 @@ int attr_allocate_frame(struct ntfs_inode *ni, CLST frame, size_t compr_size,
 		}
 
 		err = attr_allocate_clusters(sbi, run, NULL, vcn + clst_data,
-					     hint + 1, len - clst_data, NULL,
+					     hint + 1, len - clst_data,
 					     ALLOCATE_DEF, &alen, 0, NULL,
 					     NULL);
 		if (err)

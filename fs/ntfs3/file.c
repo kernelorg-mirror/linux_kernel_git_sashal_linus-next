@@ -1442,9 +1442,6 @@ int ntfs_file_open(struct inode *inode, struct file *file)
  */
 static int ntfs_file_release(struct inode *inode, struct file *file)
 {
-	int err;
-	struct ntfs_inode *ni;
-
 	if (!(file->f_mode & FMODE_WRITE) ||
 	    atomic_read(&inode->i_writecount) != 1 ||
 	    inode->i_ino == MFT_REC_MFT) {
@@ -1452,28 +1449,8 @@ static int ntfs_file_release(struct inode *inode, struct file *file)
 	}
 
 	/* Close the last writer on the inode. */
-	ni = ntfs_i(inode);
-
 	/* Allocate delayed blocks (clusters). */
-	err = ni_allocate_da_blocks(ni);
-	if (err)
-		goto out;
-
-	if (ni->mi.sbi->options->prealloc) {
-		ni_lock(ni);
-		down_write(&ni->file.run_lock);
-
-		/* Deallocate preallocated. */
-		err = attr_set_size_ex(ni, ATTR_DATA, ni->file.ads.name,
-				       ni->file.ads.len, &ni->file.run,
-				       inode->i_size, &ni->i_valid, false, NULL,
-				       true);
-
-		up_write(&ni->file.run_lock);
-		ni_unlock(ni);
-	}
-out:
-	return err;
+	return ni_allocate_da_blocks(ntfs_i(inode));
 }
 
 /*

@@ -276,8 +276,6 @@ enum Opt {
 	Opt_acl,
 	Opt_acl_bool,
 	Opt_iocharset,
-	Opt_prealloc,
-	Opt_prealloc_bool,
 	Opt_nocase,
 	Opt_delalloc,
 	Opt_delalloc_bool,
@@ -307,8 +305,6 @@ static const struct fs_parameter_spec ntfs_fs_parameters[] = {
 	fsparam_flag("acl",		Opt_acl),
 	fsparam_bool("acl",		Opt_acl_bool),
 	fsparam_string("iocharset",	Opt_iocharset),
-	fsparam_flag("prealloc",	Opt_prealloc),
-	fsparam_bool("prealloc",	Opt_prealloc_bool),
 	fsparam_flag("nocase",		Opt_nocase),
 	fsparam_flag("delalloc",	Opt_delalloc),
 	fsparam_bool("delalloc",	Opt_delalloc_bool),
@@ -359,7 +355,7 @@ static int ntfs_fs_parse_param(struct fs_context *fc,
 		pr_err("ntfs3: unknown option \"%s\". Use uid,gid,umask,"
 		       "dmask,fmask,sys_immutable,discard,force,sparse,"
 		       "nohidden,hide_dot_files,windows_names,showmeta,acl,"
-		       "iocharset,prealloc,nocase,delalloc,ads,ugm",
+		       "iocharset,nocase,delalloc,ads,ugm",
 		       param->key);
 		return -ENOPARAM;
 	}
@@ -435,12 +431,6 @@ static int ntfs_fs_parse_param(struct fs_context *fc,
 		kfree(opts->nls_name);
 		opts->nls_name = param->string;
 		param->string = NULL;
-		break;
-	case Opt_prealloc:
-		opts->prealloc = 1;
-		break;
-	case Opt_prealloc_bool:
-		opts->prealloc = result.boolean;
 		break;
 	case Opt_nocase:
 		opts->nocase = 1;
@@ -847,8 +837,6 @@ static int ntfs_show_options(struct seq_file *m, struct dentry *root)
 		seq_printf(m, ",iocharset=%s", opts->nls->charset);
 	else
 		seq_puts(m, ",iocharset=utf8");
-	if (opts->prealloc)
-		seq_puts(m, ",prealloc");
 	if (opts->nocase)
 		seq_puts(m, ",nocase");
 	if (opts->delalloc)
@@ -1955,7 +1943,6 @@ static int ntfs_init_fs_context(struct fs_context *fc)
 	opts->fs_uid = current_uid();
 	opts->fs_gid = current_gid();
 	opts->fs_fmask_inv = opts->fs_dmask_inv = ~current_umask();
-	opts->prealloc = 1;
 	opts->ugm = 1;
 
 #ifdef CONFIG_NTFS3_FS_POSIX_ACL

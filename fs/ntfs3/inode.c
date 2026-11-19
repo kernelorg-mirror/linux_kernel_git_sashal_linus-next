@@ -1773,9 +1773,8 @@ int ntfs_create_inode(const struct mnt_idmap *idmap, struct inode *dir,
 				cpu_to_le64(ntfs_up_cluster(sbi, nsize));
 
 			err = attr_allocate_clusters(sbi, &ni->file.run, NULL,
-						     0, 0, clst, NULL,
-						     ALLOCATE_DEF, &alen, 0,
-						     NULL, NULL);
+						     0, 0, clst, ALLOCATE_DEF,
+						     &alen, 0, NULL, NULL);
 			if (err)
 				goto out5;
 

@@ -109,7 +109,6 @@ struct ntfs_mount_options {
 	unsigned hide_dot_files : 1; /* Set hidden flag on dot files. */
 	unsigned windows_names : 1; /* Disallow names forbidden by Windows. */
 	unsigned force : 1; /* RW mount dirty volume. */
-	unsigned prealloc : 1; /* Preallocate space when file is growing. */
 	unsigned nocase : 1; /* case insensitive. */
 	unsigned delalloc : 1; /* delay allocation. */
 	unsigned ads : 1; /* ads support. */
@@ -464,24 +463,23 @@ static inline bool is_ni_base(const struct ntfs_inode *ni)
 /* Functions from attrib.c */
 int attr_allocate_clusters(struct ntfs_sb_info *sbi, struct runs_tree *run,
 			   struct runs_tree *run_da, CLST vcn, CLST lcn,
-			   CLST len, CLST *pre_alloc, enum ALLOCATE_OPT opt,
-			   CLST *alen, const size_t fr, CLST *new_lcn,
-			   CLST *new_len);
+			   CLST len, enum ALLOCATE_OPT opt, CLST *alen,
+			   size_t fr, CLST *new_lcn, CLST *new_len);
 int attr_make_nonresident(struct ntfs_inode *ni, struct ATTRIB *attr,
 			  struct ATTR_LIST_ENTRY *le, struct mft_inode *mi,
 			  struct runs_tree *run, struct ATTRIB **ins_attr,
 			  struct page *page);
 int attr_set_size_ex(struct ntfs_inode *ni, enum ATTR_TYPE type,
 		     const __le16 *name, u8 name_len, struct runs_tree *run,
-		     u64 new_size, const u64 *new_valid, bool keep_prealloc,
+		     u64 new_size, const u64 *new_valid, bool keep_alloc,
 		     struct ATTRIB **ret, bool no_da);
 static inline int attr_set_size(struct ntfs_inode *ni, enum ATTR_TYPE type,
 				const __le16 *name, u8 name_len,
 				struct runs_tree *run, u64 new_size,
-				const u64 *new_valid, bool keep_prealloc)
+				const u64 *new_valid, bool keep_alloc)
 {
 	return attr_set_size_ex(ni, type, name, name_len, run, new_size,
-				new_valid, keep_prealloc, NULL, false);
+				new_valid, keep_alloc, NULL, false);
 }
 int attr_data_get_block(struct ntfs_inode *ni, CLST vcn, CLST clen, CLST *lcn,
 			CLST *len, bool *new, bool zero, void **res,
