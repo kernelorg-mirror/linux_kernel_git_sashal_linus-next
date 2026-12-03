@@ -492,33 +492,69 @@ size_t bpf_pad_note_free(struct bpf_pad_note *note)
 	return bytes;
 }
 
-/* A pass or a path-sensitive run begins */
-void bpf_pads_new_round(struct bpf_verifier_env *env)
+static int copy_plans(struct bpf_verifier_env *env, struct bpf_pad_plan **to,
+		      const struct bpf_pad_plan *plan)
+{
+	for (; plan; plan = plan->next, to = &(*to)->next) {
+		*to = kmemdup(plan, sizeof(*plan), BPF_VERIFIER_GFP);
+		if (!*to)
+			return -ENOMEM;
+		env->mem += plan->bytes;
+		(*to)->next = NULL;
+		(*to)->ents = !plan->ents ? NULL :
+			kmemdup_array(plan->ents, BPF_PAD_MAX_ENTS, sizeof(*plan->ents),
+				      BPF_VERIFIER_GFP);
+		(*to)->callee = !plan->callee ? NULL :
+			kmemdup_array(plan->callee, roundup_pow_of_two(plan->nr_callees),
+				      sizeof(*plan->callee), BPF_VERIFIER_GFP);
+		if (!(*to)->ents != !plan->ents || !(*to)->callee != !plan->callee)
+			return -ENOMEM;
+	}
+	return 0;
+}
+
+static int copy_notes(struct bpf_verifier_env *env, struct bpf_pad_note **to,
+		      const struct bpf_pad_note *note)
+{
+	for (; note; note = note->next, to = &(*to)->next) {
+		*to = kmemdup(note, sizeof(*note), BPF_VERIFIER_GFP);
+		if (!*to)
+			return -ENOMEM;
+		env->mem += sizeof(*note);
+		(*to)->next = NULL;
+	}
+	return 0;
+}
+
+/*
+ * A pass adds to what the main progs before this one recorded: a pad is for the states of all of
+ * them. The records have just moved out of @kept. Put a copy back for the next pass.
+ */
+void bpf_pads_keep(struct bpf_verifier_env *env, struct bpf_pads_moved *kept)
 {
 	struct bpf_insn_aux_data *aux = env->insn_aux_data;
 	int i;
 
-	env->pads_late = false;
-	env->pad_skip_gen++;
-	for (i = 0; i < env->prog->len; i++, aux++) {
-		env->mem -= bpf_pad_plans_free(aux);
-		env->mem -= bpf_pad_note_free(aux->pad_note);
-		aux->pad_note = NULL;
+	bpf_for_each_pass_insn(env, i) {
+		env->no_mem = env->no_mem || copy_plans(env, &kept->plans, aux[i].pad_plans) ||
+			      copy_notes(env, &kept->note, aux[i].pad_note);
+		kept++;
 	}
 }
 
 /*
  * The records and the notes are results of a pass, so they move with the snapshot of the pass, see
- * copy_snapshot(): to @moved, which has an element per insn, if @save, and back otherwise. What was
- * at the destination is freed.
+ * copy_snapshot(): to @moved, which has an element per insn of the pass, if @save, and back
+ * otherwise. What was at the destination is freed.
  */
 void bpf_pads_move(struct bpf_verifier_env *env, struct bpf_pads_moved *moved, bool save)
 {
-	struct bpf_insn_aux_data *aux = env->insn_aux_data;
+	struct bpf_insn_aux_data *aux;
 	int i;
 
 	env->pad_skip_gen++;
-	for (i = 0; i < env->prog->len; i++, aux++, moved++) {
+	bpf_for_each_pass_insn(env, i) {
+		aux = &env->insn_aux_data[i];
 		if (save) {
 			env->mem -= free_plans(moved->plans);
 			env->mem -= bpf_pad_note_free(moved->note);
@@ -534,6 +570,7 @@ void bpf_pads_move(struct bpf_verifier_env *env, struct bpf_pads_moved *moved, b
 			moved->plans = NULL;
 			moved->note = NULL;
 		}
+		moved++;
 	}
 }
 
@@ -2315,7 +2352,7 @@ static bool pad_reports(const struct bpf_verifier_env *env, int subprog)
 
 	if (!st_ops || !st_ops->cancelled || sub->is_exception_cb)
 		return false;
-	return !subprog || (sub->is_async_cb && !sub->bail_unwinds);
+	return sub->main || (sub->is_async_cb && !sub->bail_unwinds);
 }
 
 /*
@@ -2346,7 +2383,9 @@ static bool plan_saves_value(struct bpf_verifier_env *env, const struct bpf_pad_
 int bpf_pad_insns(struct bpf_verifier_env *env, const struct bpf_pad_plan *plan, int subprog,
 		  struct bpf_insn *buf, struct bpf_insn_aux_data *aux)
 {
-	struct bpf_insn ld_aux[2] = { BPF_LD_IMM64(BPF_REG_1, (long)env->prog->aux) };
+	u32 main = env->subprog_info[subprog].main;
+	struct bpf_prog *prog = main ? bpf_subprog_main_prog(env, subprog) : env->prog;
+	struct bpf_insn ld_aux[2] = { BPF_LD_IMM64(BPF_REG_1, (long)prog->aux) };
 	int value_off = env->subprog_info[subprog].value_off;
 	int src = bpf_site_value_reg(plan->kind), dst = BPF_REG_0;
 	bool passes_on = bpf_pad_passes_on(env, subprog, plan->kind);
@@ -2354,7 +2393,7 @@ int bpf_pad_insns(struct bpf_verifier_env *env, const struct bpf_pad_plan *plan,
 	int class, i, n = 0;
 
 	/* the main program hands the value to the exception callback */
-	if (!subprog && env->exception_callback_subprog)
+	if (main && env->exception_callback_subprog)
 		dst = BPF_REG_1;
 	if (plan_saves_value(env, plan, subprog)) {
 		buf[n++] = BPF_STX_MEM(BPF_DW, BPF_REG_FP, src, value_off);
@@ -2385,7 +2424,7 @@ int bpf_pad_insns(struct bpf_verifier_env *env, const struct bpf_pad_plan *plan,
 	} else if (passes_on) {
 		/* no call: R0 and R2 are what unwind_exit left */
 	} else if (!bpf_site_has_value(env, subprog, plan->kind)) {
-		buf[n++] = BPF_MOV64_IMM(dst, bpf_cancelled_retval(env));
+		buf[n++] = BPF_MOV64_IMM(dst, env->mains[main ? main - 1 : 0].cancelled_retval);
 	} else if (src != dst) {
 		buf[n++] = BPF_MOV64_REG(dst, src);
 	}
@@ -2507,10 +2546,12 @@ int bpf_pads_must_unwind(struct bpf_verifier_env *env)
 
 	do {
 		changed = false;
-		err = bpf_add_cost_and_check(env, env->prog->len, BPF_COST_SCAN);
+		err = bpf_add_cost_and_check(env, env->pass_len, BPF_COST_SCAN);
 		if (err)
 			return err;
 		for (k = 0; k < env->subprog_cnt; k++) {
+			if (!env->calls.marks[env->subprog_topo_order[k]])
+				continue;
 			sub = &env->subprog_info[env->subprog_topo_order[k]];
 			must = sub->must_unwind;
 			must_cancel = sub->must_cancel;
@@ -2573,14 +2614,16 @@ static int sites_of_subprogs(struct bpf_verifier_env *env)
 
 	for (s = 0; s < env->subprog_cnt; s++) {
 		sub = &env->subprog_info[s];
-		sub->left_at = sub->can_unwind && s ? LEFT_AT_UNWIND_EXIT : 0;
+		sub->left_at = sub->can_unwind && !sub->main ? LEFT_AT_UNWIND_EXIT : 0;
 	}
 	do {
 		changed = false;
-		err = bpf_add_cost_and_check(env, env->prog->len, BPF_COST_SCAN);
+		err = bpf_add_cost_and_check(env, env->pass_len, BPF_COST_SCAN);
 		if (err)
 			return err;
 		for (k = 0; k < env->subprog_cnt; k++) {
+			if (!env->calls.marks[env->subprog_topo_order[k]])
+				continue;
 			sub = &env->subprog_info[env->subprog_topo_order[k]];
 			kinds = sub->left_at;
 			for (i = sub->start; i < sub[1].start; i++) {
@@ -2947,6 +2990,8 @@ static int settle_slots(struct bpf_verifier_env *env)
 		env->subprog_info[s].pend_off = 0;
 	}
 	for (s = 0; s < env->subprog_cnt; s++) {
+		if (!env->calls.marks[s])
+			continue;
 		sub = &env->subprog_info[s];
 		all_ptrs = !acquires_stack_obj(env, sub);
 		do {
@@ -3436,7 +3481,7 @@ void bpf_pads_mark_used(struct bpf_verifier_env *env)
 	struct bpf_pad_plan *plan;
 	int i;
 
-	for (i = 0; i < env->prog->len; i++)
+	bpf_for_each_pass_insn(env, i)
 		for (plan = env->insn_aux_data[i].pad_plans; plan; plan = plan->next)
 			plan->used = bpf_site_is_used(env, i, plan);
 }
@@ -3458,7 +3503,7 @@ int bpf_pads_settle(struct bpf_verifier_env *env)
 	if (err)
 		return err;
 	/* sort the releases first: hidden slots are inserted into that order */
-	for (i = 0; i < env->prog->len; i++) {
+	bpf_for_each_pass_insn(env, i) {
 		for (plan = env->insn_aux_data[i].pad_plans; plan; plan = plan->next) {
 			err = order_ents(env, plan);
 			if (err)
@@ -3468,7 +3513,7 @@ int bpf_pads_settle(struct bpf_verifier_env *env)
 	err = settle_slots(env);
 	if (err)
 		return err;
-	for (i = 0; i < env->prog->len; i++) {
+	bpf_for_each_pass_insn(env, i) {
 		if (env->insn_aux_data[i].pad_plans && bpf_must_abort())
 			return -EINTR;
 		for (plan = env->insn_aux_data[i].pad_plans; plan; plan = plan->next) {
