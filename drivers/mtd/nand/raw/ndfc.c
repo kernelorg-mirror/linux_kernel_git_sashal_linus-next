@@ -174,6 +174,8 @@ static int ndfc_chip_init(struct ndfc_controller *ndfc,
 		goto err;
 
 	ret = mtd_device_register(mtd, NULL, 0);
+	if (ret)
+		nand_cleanup(chip);
 
 err:
 	of_node_put(flash_np);
@@ -248,7 +250,7 @@ static void ndfc_remove(struct platform_device *ofdev)
 
 static const struct of_device_id ndfc_match[] = {
 	{ .compatible = "ibm,ndfc", },
-	{}
+	{ }
 };
 MODULE_DEVICE_TABLE(of, ndfc_match);
 
