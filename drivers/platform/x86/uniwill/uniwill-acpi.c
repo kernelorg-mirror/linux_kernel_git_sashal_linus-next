@@ -2274,7 +2274,7 @@ static int uniwill_battery_init(struct uniwill_data *data)
 	data->charge_full_raw_attr.attr.mode = 0444;
 	data->charge_full_raw_attr.show_const = charge_full_raw_show;
 
-	return devm_battery_hook_register(data->dev, &data->hook);
+	return devm_acpi_battery_hook_register(data->dev, &data->hook);
 }
 
 static int uniwill_notifier_call(struct notifier_block *nb, unsigned long action, void *dummy)
