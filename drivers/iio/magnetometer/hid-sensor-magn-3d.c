@@ -37,8 +37,8 @@ struct magn_3d_state {
 	struct hid_sensor_common rot_attributes;
 	struct hid_sensor_hub_attribute_info magn[MAGN_3D_CHANNEL_MAX];
 
-	/* dynamically sized array to hold sensor values */
-	u32 *iio_vals;
+	/* array sized to hold maximum set of sensor values */
+	IIO_DECLARE_BUFFER_WITH_TS(u32, iio_vals, MAGN_3D_CHANNEL_MAX);
 	/* array of pointers to sensor value */
 	u32 *magn_val_addr[MAGN_3D_CHANNEL_MAX];
 
@@ -275,9 +275,10 @@ static int magn_3d_proc_event(struct hid_sensor_hub_device *hsdev,
 		if (!magn_state->timestamp)
 			magn_state->timestamp = iio_get_time_ns(indio_dev);
 
-		iio_push_to_buffers_with_timestamp(indio_dev,
-						   magn_state->iio_vals,
-						   magn_state->timestamp);
+		iio_push_to_buffers_with_ts(indio_dev,
+					    magn_state->iio_vals,
+					    sizeof(magn_state->iio_vals),
+					    magn_state->timestamp);
 		magn_state->timestamp = 0;
 	}
 
@@ -378,15 +379,6 @@ static int magn_3d_parse_report(struct platform_device *pdev,
 		return -ENOMEM;
 	}
 
-	/* attr_count include timestamp channel, and the iio_vals should be aligned to 8byte */
-	st->iio_vals = devm_kzalloc_objs(&pdev->dev, u32,
-					 ((attr_count + 1) % 2 + (attr_count + 1) / 2) * 2);
-	if (!st->iio_vals) {
-		dev_err(&pdev->dev,
-			"failed to allocate space for iio values array\n");
-		return -ENOMEM;
-	}
-
 	for (i = 0, *chan_count = 0;
 	i < MAGN_3D_CHANNEL_MAX && *chan_count < attr_count;
 	i++){
@@ -473,10 +465,9 @@ static int hid_magn_3d_probe(struct platform_device *pdev)
 				&magn_state->magn_flux_attributes,
 				magn_3d_sensitivity_addresses,
 				ARRAY_SIZE(magn_3d_sensitivity_addresses));
-	if (ret) {
-		dev_err(&pdev->dev, "failed to setup common attributes\n");
-		return ret;
-	}
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to setup common attributes\n");
+
 	magn_state->rot_attributes = magn_state->magn_flux_attributes;
 	/* sensitivity of rot_attribute is not the same as magn_flux_attributes */
 	magn_state->rot_attributes.sensitivity.index = -1;
@@ -484,10 +475,8 @@ static int hid_magn_3d_probe(struct platform_device *pdev)
 	ret = magn_3d_parse_report(pdev, hsdev,
 				   &channels, &chan_count,
 				   HID_USAGE_SENSOR_COMPASS_3D, magn_state);
-	if (ret) {
-		dev_err(&pdev->dev, "failed to parse report\n");
-		return ret;
-	}
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to setup attributes\n");
 
 	indio_dev->channels = channels;
 	indio_dev->num_channels = chan_count;
@@ -499,10 +488,8 @@ static int hid_magn_3d_probe(struct platform_device *pdev)
 
 	ret = devm_hid_sensor_setup_trigger(dev, indio_dev, name,
 					    &magn_state->magn_flux_attributes);
-	if (ret < 0) {
-		dev_err(&pdev->dev, "trigger setup failed\n");
+	if (ret)
 		return ret;
-	}
 
 	magn_state->callbacks.send_event = magn_3d_proc_event;
 	magn_state->callbacks.capture_sample = magn_3d_capture_sample;
@@ -510,10 +497,8 @@ static int hid_magn_3d_probe(struct platform_device *pdev)
 	ret = devm_sensor_hub_register_callback(dev, hsdev,
 						HID_USAGE_SENSOR_COMPASS_3D,
 						&magn_state->callbacks);
-	if (ret < 0) {
-		dev_err(&pdev->dev, "callback reg failed\n");
+	if (ret)
 		return ret;
-	}
 
 	return devm_iio_device_register(dev, indio_dev);
 }
