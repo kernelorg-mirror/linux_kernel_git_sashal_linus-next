@@ -83,6 +83,7 @@
 		__tsb_csync();							\
 	} while (0)
 
+#ifdef __aarch64__
 /*
  * Generate a mask for array_index__nospec() that is ~0UL when 0 <= idx < sz
  * and 0 otherwise.
@@ -103,6 +104,43 @@ static inline unsigned long array_index_mask_nospec(unsigned long idx,
 	csdb();
 	return mask;
 }
+
+/* See ternary_nospec() */
+#define __ternary_nospec __ternary_nospec
+static __always_inline unsigned long __ternary_nospec(unsigned long cond,
+		unsigned long a, unsigned long b)
+{
+	unsigned long res;
+
+	asm volatile(
+	"	cmp	%1, #0\n"
+	"	csel	%0, %x2, %x3, ne\n"
+	: "=r" (res)
+	: "r" (cond), "rZ" (a), "rZ" (b)
+	: "cc");
+
+	csdb();
+	return res;
+}
+
+/* See ternary_nospec_eq() */
+#define __ternary_nospec_eq __ternary_nospec_eq
+static __always_inline unsigned long __ternary_nospec_eq(unsigned long x,
+		unsigned long y, unsigned long eq, unsigned long ne)
+{
+	unsigned long res;
+
+	asm volatile(
+	"	cmp	%1, %2\n"
+	"	csel	%0, %x3, %x4, eq\n"
+	: "=r" (res)
+	: "r" (x), "Ir" (y), "rZ" (eq), "rZ" (ne)
+	: "cc");
+
+	csdb();
+	return res;
+}
+#endif /* __aarch64__ */
 
 /*
  * Ensure that reads of the counter are treated the same as memory reads
