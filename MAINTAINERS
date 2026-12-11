@@ -6257,7 +6257,7 @@ F:	Documentation/hwmon/powerz.rst
 F:	drivers/hwmon/powerz.c
 
 CHARLIEPLEX KEYPAD DRIVER
-M:	Hugo Villeneuve <hvilleneuve@dimonoff.com>
+M:	Hugo Villeneuve <hugo@hugovil.com>
 S:	Supported
 W:	http://www.mosaic-industries.com/embedded-systems/microcontroller-projects/electronic-circuits/matrix-keypad-scan-decode
 F:	Documentation/devicetree/bindings/input/gpio-charlieplex-keypad.yaml
@@ -21086,6 +21086,7 @@ F:	include/linux/oa_tc6.h
 OPEN FIRMWARE AND FLATTENED DEVICE TREE
 M:	Rob Herring <robh@kernel.org>
 M:	Saravana Kannan <saravanak@kernel.org>
+R:	Marek Szyprowski <m.szyprowski@samsung.com>
 L:	devicetree@vger.kernel.org
 S:	Maintained
 Q:	http://patchwork.kernel.org/project/devicetree/list/
@@ -24380,29 +24381,12 @@ L:	linux-riscv@lists.infradead.org
 S:	Maintained
 Q:	https://patchwork.kernel.org/project/riscv-thead/list/
 T:	git https://git.kernel.org/pub/scm/linux/kernel/git/fustini/linux.git
-F:	Documentation/devicetree/bindings/clock/thead,th1520-clk-ap.yaml
-F:	Documentation/devicetree/bindings/firmware/thead,th1520-aon.yaml
-F:	Documentation/devicetree/bindings/mailbox/thead,th1520-mbox.yaml
-F:	Documentation/devicetree/bindings/net/thead,th1520-gmac.yaml
-F:	Documentation/devicetree/bindings/pinctrl/thead,th1520-pinctrl.yaml
-F:	Documentation/devicetree/bindings/pwm/thead,th1520-pwm.yaml
-F:	Documentation/devicetree/bindings/reset/thead,th1520-reset.yaml
 F:	arch/riscv/boot/dts/thead/
-F:	drivers/clk/thead/clk-th1520-ap.c
-F:	drivers/firmware/thead,th1520-aon.c
-F:	drivers/gpu/drm/bridge/th1520-dw-hdmi.c
-F:	drivers/mailbox/mailbox-th1520.c
+F:	drivers/clk/thead/
 F:	drivers/net/ethernet/stmicro/stmmac/dwmac-thead.c
-F:	drivers/pinctrl/pinctrl-th1520.c
 F:	drivers/pmdomain/thead/
-F:	drivers/power/reset/th1520-aon-reboot.c
 F:	drivers/power/sequencing/pwrseq-thead-gpu.c
-F:	drivers/pwm/pwm_th1520.rs
-F:	drivers/reset/reset-th1520.c
-F:	include/dt-bindings/clock/thead,th1520-clk-ap.h
-F:	include/dt-bindings/power/thead,th1520-power.h
-F:	include/dt-bindings/reset/thead,th1520-reset.h
-F:	include/linux/firmware/thead/thead,th1520-aon.h
+N:	th1520
 
 RISC-V ULTRARISC SoC SUPPORT
 M:	Xincheng Ji <jixincheng@ultrarisc.com>
@@ -28117,7 +28101,7 @@ F:	Documentation/devicetree/bindings/iio/adc/ti,ads1018.yaml
 F:	drivers/iio/adc/ti-ads1018.c
 
 TI ADS7924 ADC DRIVER
-M:	Hugo Villeneuve <hvilleneuve@dimonoff.com>
+M:	Hugo Villeneuve <hugo@hugovil.com>
 L:	linux-iio@vger.kernel.org
 S:	Supported
 F:	Documentation/devicetree/bindings/iio/adc/ti,ads7924.yaml
