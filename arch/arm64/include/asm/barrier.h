@@ -83,6 +83,7 @@
 		__tsb_csync();							\
 	} while (0)
 
+#ifdef __aarch64__
 /*
  * Generate a mask for array_index__nospec() that is ~0UL when 0 <= idx < sz
  * and 0 otherwise.
@@ -104,8 +105,6 @@ static inline unsigned long array_index_mask_nospec(unsigned long idx,
 	return mask;
 }
 
-/* The compat vDSO includes this header, and clang rejects "rZ" for AArch32 */
-#ifdef __aarch64__
 /* See ternary_nospec() */
 #define __ternary_nospec __ternary_nospec
 static __always_inline unsigned long __ternary_nospec(unsigned long cond,
