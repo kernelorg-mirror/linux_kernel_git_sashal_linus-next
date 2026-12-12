@@ -179,10 +179,7 @@ static bool ttyport_close(struct serdev_controller *ctrl)
 		if (!__test_and_clear_bit(SERPORT_ACTIVE, &serport->flags))
 			return false;
 
-	tty_lock(tty);
-	if (tty->ops->close)
-		tty->ops->close(tty, NULL);
-	tty_unlock(tty);
+	tty_close(tty);
 
 	tty_release_struct(tty, serport->tty_idx);
 	serport->tty = NULL;
