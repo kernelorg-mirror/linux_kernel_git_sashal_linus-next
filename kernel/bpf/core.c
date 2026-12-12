@@ -2059,6 +2059,16 @@ bool bpf_insn_fault_unwinds(const struct bpf_verifier_env *env, const struct bpf
 	return env->insn_aux_data[insn_idx].fault_unwinds;
 }
 
+bool bpf_insn_maybe_misaligned(const struct bpf_verifier_env *env, const struct bpf_prog *prog,
+			       int insn_idx)
+{
+	/* sanitize_dead_code() can replace a marked insn with a jump */
+	if (!env || BPF_CLASS(prog->insnsi[insn_idx].code) != BPF_STX)
+		return false;
+	insn_idx += prog->aux->subprog_start;
+	return env->insn_aux_data[insn_idx].maybe_misaligned;
+}
+
 /* The first insn of the landing pad of @prog that releases nothing, or 0 if it has none */
 int bpf_prog_fault_pad(const struct bpf_verifier_env *env, const struct bpf_prog *prog)
 {
@@ -4202,6 +4212,25 @@ static noinline void bpf_prog_report_may_goto_violation(void)
 #endif
 }
 
+/* The atomic insn at @ip took a fault and is skipped */
+void bpf_prog_report_misaligned(unsigned long ip)
+{
+#ifdef CONFIG_BPF_SYSCALL
+	struct bpf_stream_stage ss;
+	struct bpf_prog *prog;
+
+	guard(rcu)();
+	prog = bpf_prog_ksym_find(ip);
+	if (!prog)
+		return;
+	prog = bpf_prog_find_main(prog);
+	bpf_stream_stage(ss, prog, BPF_STDERR, ({
+		bpf_stream_printk(ss, "ERROR: Misaligned or invalid atomic access\n");
+		bpf_stream_dump_stack(ss);
+	}));
+#endif
+}
+
 /* Called by a recursive subprog that finds no room, see bpf_insert_recursion_checks() */
 u64 bpf_prog_report_recursion(void)
 {
@@ -4227,7 +4256,7 @@ u64 bpf_prog_report_recursion(void)
  * that has ->cancelled() gets the call, see pad_reports() in pads.c. It runs in the context of the
  * program, with the locks of the kernel code that called the program.
  */
-u64 bpf_prog_report_cancelled(struct bpf_prog_aux *aux)
+BPF_CALL_1(bpf_prog_report_cancelled, struct bpf_prog_aux *, aux)
 {
 	aux->st_ops->cancelled(aux->prog);
 	return 0;
