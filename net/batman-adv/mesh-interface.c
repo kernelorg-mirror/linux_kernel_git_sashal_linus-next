@@ -217,7 +217,7 @@ static void batadv_interface_set_rx_mode(struct net_device *dev)
  * @skb: the frame to send
  * @mesh_iface: the mesh interface the frame was queued on
  *
- * Return: NETDEV_TX_OK on success
+ * Return: always NETDEV_TX_OK, the skb is consumed
  */
 static netdev_tx_t batadv_interface_tx(struct sk_buff *skb,
 				       struct net_device *mesh_iface)
@@ -522,7 +522,7 @@ void batadv_interface_rx(struct net_device *mesh_iface,
 	 * not handle it, we can safely push it up.
 	 */
 	if (batadv_bla_rx(bat_priv, skb, vid, packet_type))
-		goto out;
+		goto dropped;
 
 	if (orig_node)
 		batadv_tt_add_temporary_global_entry(bat_priv, orig_node,
@@ -547,12 +547,10 @@ void batadv_interface_rx(struct net_device *mesh_iface,
 	}
 
 	netif_rx(skb);
-	goto out;
+	return;
 
 dropped:
 	kfree_skb(skb);
-out:
-	return;
 }
 
 /**
@@ -807,7 +805,7 @@ static void batadv_set_lockdep_class(struct net_device *dev)
  * batadv_meshif_init_late() - late stage initialization of mesh interface
  * @dev: registered network device to modify
  *
- * Return: error code on failures
+ * Return: 0 on success or negative error number in case of failure
  */
 static int batadv_meshif_init_late(struct net_device *dev)
 {
