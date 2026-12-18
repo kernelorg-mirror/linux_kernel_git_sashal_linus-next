@@ -1913,17 +1913,36 @@ iwl_mvm_d3_igtk_bigtk_rekey_add(struct iwl_wowlan_status_data *status,
 				struct iwl_multicast_key_data *key_data)
 {
 	struct iwl_mvm_vif *mvmvif = iwl_mvm_vif_from_mac80211(vif);
+	struct ieee80211_key_conf *old_bigtk = NULL;
 	struct ieee80211_key_conf *key_config;
 	struct ieee80211_key_seq seq;
 	s8 keyidx = key_data->id;
+	bool old_igtk_freed;
+	bool bigtk;
 
 	if (!key_data->len)
 		return true;
+
+	/* a same-index key is freed by the rekey, the driver is not notified */
+	old_igtk_freed = mvmvif->deflink.igtk &&
+			 mvmvif->deflink.igtk->keyidx == keyidx;
+
+	/* unpublish the BIGTK so RX can't use it once the rekey frees it */
+	bigtk = vif->type == NL80211_IFTYPE_STATION &&
+		(keyidx == 6 || keyidx == 7);
+	if (bigtk) {
+		old_bigtk =
+			rcu_access_pointer(mvmvif->bcn_prot.keys[keyidx - 6]);
+		RCU_INIT_POINTER(mvmvif->bcn_prot.keys[keyidx - 6], NULL);
+	}
 
 	key_config = ieee80211_gtk_rekey_add(vif, keyidx, key_data->key,
 					     sizeof(key_data->key), -1,
 					     false);
 	if (IS_ERR(key_config)) {
+		if (bigtk)
+			rcu_assign_pointer(mvmvif->bcn_prot.keys[keyidx - 6],
+					   old_bigtk);
 		/* FW may send also the old keys */
 		return PTR_ERR(key_config) == -EALREADY;
 	}
@@ -1932,12 +1951,12 @@ iwl_mvm_d3_igtk_bigtk_rekey_add(struct iwl_wowlan_status_data *status,
 	ieee80211_set_key_rx_seq(key_config, 0, &seq);
 
 	if (keyidx == 4 || keyidx == 5) {
-		if (mvmvif->deflink.igtk)
+		if (mvmvif->deflink.igtk && !old_igtk_freed)
 			mvmvif->deflink.igtk->hw_key_idx = STA_KEY_IDX_INVALID;
 		mvmvif->deflink.igtk = key_config;
 	}
 
-	if (vif->type == NL80211_IFTYPE_STATION && (keyidx == 6 || keyidx == 7))
+	if (bigtk)
 		rcu_assign_pointer(mvmvif->bcn_prot.keys[keyidx - 6],
 				   key_config);
 
@@ -2153,13 +2172,13 @@ static void iwl_mvm_parse_wowlan_info_notif(struct iwl_mvm *mvm,
 	iwl_mvm_convert_bigtk(status, data->bigtk);
 	status->replay_ctr = le64_to_cpu(data->replay_ctr);
 	status->pattern_number = le16_to_cpu(data->pattern_number);
-	status->tid_offloaded_tx = data->tid_offloaded_tx;
 	if (IWL_FW_CHECK(mvm,
 			 data->tid_offloaded_tx >=
 			 ARRAY_SIZE(status->qos_seq_ctr),
 			 "tid_offloaded_tx is out of bound %d\n",
 			 data->tid_offloaded_tx))
 		data->tid_offloaded_tx = 0;
+	status->tid_offloaded_tx = data->tid_offloaded_tx;
 	status->qos_seq_ctr[data->tid_offloaded_tx] =
 		le16_to_cpu(data->qos_seq_ctr);
 	status->wakeup_reasons = le32_to_cpu(data->wakeup_reasons);
@@ -2384,6 +2403,7 @@ out_free_resp:
 static bool iwl_mvm_query_wakeup_reasons(struct iwl_mvm *mvm,
 					 struct ieee80211_vif *vif,
 					 struct iwl_wowlan_status_data *status)
+	__releases(&mvm->mutex)
 {
 	int i;
 	bool keep = false;
@@ -2615,6 +2635,7 @@ struct iwl_d3_data {
 static void iwl_mvm_query_netdetect_reasons(struct iwl_mvm *mvm,
 					    struct ieee80211_vif *vif,
 					    struct iwl_d3_data *d3_data)
+	__releases(&mvm->mutex)
 {
 	struct cfg80211_wowlan_nd_info *net_detect = NULL;
 	struct cfg80211_wowlan_wakeup wakeup = {
@@ -2777,6 +2798,7 @@ static bool
 iwl_mvm_choose_query_wakeup_reasons(struct iwl_mvm *mvm,
 				    struct ieee80211_vif *vif,
 				    struct iwl_d3_data *d3_data)
+	__releases(&mvm->mutex)
 {
 	lockdep_assert_held(&mvm->mutex);
 

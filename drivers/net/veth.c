@@ -306,15 +306,21 @@ static void veth_ptr_free(void *ptr)
 
 static void veth_napi_schedule(struct veth_rq *rq)
 {
-	if (!napi_schedule_prep(&rq->xdp_napi))
-		return;
-
-	WRITE_ONCE(rq->rx_notify_masked, true);
-	/* Order rx_notify_masked before NAPI_STATE_SCHED_THREADED.
-	 * Pairs with try_cmpxchg() in napi_complete_done().
+	/* Once napi_schedule_prep() has marked the NAPI, the other producers
+	 * leave the wake-up to this caller. On PREEMPT_RT the callers are
+	 * preemptible: with threaded NAPI, a preemption here would hold the
+	 * wake-up back for all of them.
 	 */
-	smp_wmb();
-	__napi_schedule(&rq->xdp_napi);
+	preempt_disable_nested();
+	if (napi_schedule_prep(&rq->xdp_napi)) {
+		WRITE_ONCE(rq->rx_notify_masked, true);
+		/* Order rx_notify_masked before NAPI_STATE_SCHED_THREADED.
+		 * Pairs with try_cmpxchg() in napi_complete_done().
+		 */
+		smp_wmb();
+		__napi_schedule(&rq->xdp_napi);
+	}
+	preempt_enable_nested();
 }
 
 static void __veth_xdp_flush(struct veth_rq *rq)
