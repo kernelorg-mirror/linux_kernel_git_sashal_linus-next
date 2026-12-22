@@ -4991,9 +4991,16 @@ rollback_locked:
 		ni->runlist.rl = NULL;
 		ntfs_error(sb, "Couldn't truncate runlist. Rollback failed");
 	} else {
-		/* Restore mapping pairs. */
-		if (__ntfs_attr_update_mapping_pairs(ni, 0, ni, true))
+		/*
+		 * Restore mapping pairs.  Do not defer the attribute list
+		 * update: a deferred update can give up after the attribute
+		 * header was rewritten, which leaves mapping_pairs_offset
+		 * pointing at bytes that are not mapping pairs.
+		 */
+		if (ntfs_attr_update_mapping_pairs_locked(ni, 0, ni)) {
 			ntfs_error(sb, "Failed to restore old mapping pairs");
+			NVolSetErrors(vol);
+		}
 
 		if (NInoSparse(ni) || NInoCompressed(ni)) {
 			ni->itype.compressed.size =  org_compressed_size;
