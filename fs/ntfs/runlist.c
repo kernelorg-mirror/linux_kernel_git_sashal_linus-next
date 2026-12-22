@@ -1018,10 +1018,11 @@ struct runlist_element *ntfs_mapping_pairs_decompress(const struct ntfs_volume *
 		goto io_error;
 	/*
 	 * If there is a highest_vcn specified, it must be equal to the final
-	 * vcn in the runlist - 1, or something has gone badly wrong.
+	 * vcn in the runlist - 1, or something has gone badly wrong.  Only the
+	 * first extent can have a highest_vcn of zero.
 	 */
 	deltaxcn = le64_to_cpu(attr->data.non_resident.highest_vcn);
-	if (unlikely(deltaxcn && vcn - 1 != deltaxcn)) {
+	if (unlikely((deltaxcn || lowest_vcn) && vcn - 1 != deltaxcn)) {
 mpa_err:
 		ntfs_error(vol->sb, "Corrupt mapping pairs array in non-resident attribute.");
 		goto err_out;
@@ -1034,10 +1035,13 @@ mpa_err:
 				vol->cluster_size - 1) >>
 				vol->cluster_size_bits) - 1;
 		/*
-		 * A highest_vcn of zero means this is a single extent
-		 * attribute so simply terminate the runlist with LCN_ENOENT).
+		 * A highest_vcn of zero means that it is not set, or that this
+		 * extent has a single cluster.  More extents can follow in the
+		 * second case, and the allocated size tells.  In the first case
+		 * this is the only extent, so it has to cover the allocated
+		 * size: simply terminate the runlist with LCN_ENOENT.
 		 */
-		if (deltaxcn) {
+		if (deltaxcn || (vcn == 1 && max_cluster > 0)) {
 			/*
 			 * If there is a difference between the highest_vcn and
 			 * the highest cluster, the runlist is either corrupt
@@ -1058,6 +1062,8 @@ mpa_err:
 					   deltaxcn, max_cluster);
 				goto mpa_err;
 			}
+		} else if (unlikely(vcn <= max_cluster)) {
+			goto mpa_err;
 		}
 		rl[rlpos].lcn = LCN_ENOENT;
 	} else /* Not the base extent. There may be more extents to follow. */
