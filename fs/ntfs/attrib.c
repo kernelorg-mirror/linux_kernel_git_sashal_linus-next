@@ -6005,10 +6005,10 @@ int ntfs_non_resident_attr_collapse_range(struct ntfs_inode *ni, s64 start_vcn, 
 			goto out_rl;
 		}
 	}
-	up_write(&ni->runlist.lock);
 
 	ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
 	if (IS_ERR(ctx)) {
+		up_write(&ni->runlist.lock);
 		ret = PTR_ERR(ctx);
 		ctx = NULL;
 		goto out_rl;
@@ -6016,13 +6016,16 @@ int ntfs_non_resident_attr_collapse_range(struct ntfs_inode *ni, s64 start_vcn, 
 
 	ret = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
 			       CASE_SENSITIVE, 0, NULL, 0, ctx);
-	if (ret)
+	if (ret) {
+		up_write(&ni->runlist.lock);
 		goto out_ctx;
+	}
 
 	ctx->attr->data.non_resident.data_size = cpu_to_le64(ni->data_size);
 	ctx->attr->data.non_resident.initialized_size = cpu_to_le64(ni->initialized_size);
 	if (ni->allocated_size == 0)
 		ntfs_attr_make_resident(ni, ctx);
+	up_write(&ni->runlist.lock);
 	mark_mft_record_dirty(ctx->ntfs_ino);
 
 	ret = ntfs_cluster_free_from_rl(vol, punch_rl);
