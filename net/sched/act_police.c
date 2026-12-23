@@ -80,8 +80,8 @@ static int tcf_police_init(struct net *net, struct nlattr *nla,
 		return ACT_P_BOUND;
 
 	if (!exists) {
-		ret = tcf_idr_create_from_flags(tn, index, NULL, a,
-						&act_police_ops, bind, flags);
+		ret = tcf_idr_create(tn, index, NULL, a,
+				     &act_police_ops, bind, flags);
 		if (ret) {
 			tcf_idr_cleanup(tn, index);
 			return ret;
@@ -280,6 +280,7 @@ TC_INDIRECT_SCOPE int tcf_police_act(struct sk_buff *skb,
 
 		now = ktime_get_ns();
 		spin_lock_bh(&police->tcfp_lock);
+		now = max_t(s64, now, police->tcfp_t_c);
 		toks = min_t(s64, now - police->tcfp_t_c, p->tcfp_burst);
 		if (p->peak_present) {
 			ptoks = toks + police->tcfp_ptoks;
