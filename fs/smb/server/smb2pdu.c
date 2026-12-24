@@ -3163,7 +3163,7 @@ out_err:
 			    !setup_in_progress) {
 				sess->last_active = jiffies;
 				sess->kerberos_expiry = 0;
-				sess->state = SMB2_SESSION_EXPIRED;
+				WRITE_ONCE(sess->state, SMB2_SESSION_EXPIRED);
 			}
 			/*
 			 * Keep the binding session reference until the response is
@@ -3584,7 +3584,7 @@ int smb2_session_logoff(struct ksmbd_work *work)
 
 	down_write(&conn->session_lock);
 	sess->kerberos_expiry = 0;
-	sess->state = SMB2_SESSION_EXPIRED;
+	WRITE_ONCE(sess->state, SMB2_SESSION_EXPIRED);
 	up_write(&conn->session_lock);
 
 	ksmbd_all_conn_set_status(sess, KSMBD_SESS_NEED_SETUP);
@@ -6709,6 +6709,7 @@ struct smb2_query_dir_private {
 
 	struct ksmbd_dir_info	*d_info;
 	int			info_level;
+	int			suffix_len;
 };
 
 static int process_query_dir_entries(struct smb2_query_dir_private *priv)
@@ -6966,8 +6967,15 @@ static bool __query_dir(struct dir_context *ctx, const char *name, int namlen,
 	if (ksmbd_share_veto_filename_len(priv->work->tcon->share_conf, name,
 					  namlen))
 		return true;
-	if (!match_pattern(name, namlen, priv->search_pattern))
+	if (priv->suffix_len) {
+		int len = priv->suffix_len;
+
+		if (namlen < len ||
+		    strncasecmp(name + (namlen - len), priv->search_pattern + 1, len))
+			return true;
+	} else if (!match_pattern(name, namlen, priv->search_pattern)) {
 		return true;
+	}
 
 	d_info->name		= name;
 	d_info->name_len	= namlen;
@@ -7155,6 +7163,9 @@ int smb2_query_dir(struct ksmbd_work *work)
 	query_dir_private.dir_fp		= dir_fp;
 	query_dir_private.d_info		= &d_info;
 	query_dir_private.info_level		= req->FileInformationClass;
+	/* A single leading '*' anchors the literal suffix at the end. */
+	if (srch_ptr[0] == '*' && !strpbrk(srch_ptr + 1, "*?"))
+		query_dir_private.suffix_len = strlen(srch_ptr + 1);
 	dir_fp->readdir_data.private		= &query_dir_private;
 	set_ctx_actor(&dir_fp->readdir_data.ctx, __query_dir);
 again:
@@ -7707,7 +7718,8 @@ static int get_file_all_info(struct ksmbd_work *work,
 	file_info->EASize = 0;
 	file_info->AccessFlags = fp->daccess;
 	if (ksmbd_stream_fd(fp) == false)
-		file_info->CurrentByteOffset = cpu_to_le64(fp->filp->f_pos);
+		file_info->CurrentByteOffset =
+			cpu_to_le64(atomic64_read(&fp->pos));
 	else
 		file_info->CurrentByteOffset = cpu_to_le64(fp->stream.pos);
 	file_info->Mode = fp->coption;
@@ -8059,7 +8071,8 @@ static void get_file_position_info(struct smb2_query_info_rsp *rsp,
 
 	file_info = (struct smb2_file_pos_info *)rsp->Buffer;
 	if (ksmbd_stream_fd(fp) == false)
-		file_info->CurrentByteOffset = cpu_to_le64(fp->filp->f_pos);
+		file_info->CurrentByteOffset =
+			cpu_to_le64(atomic64_read(&fp->pos));
 	else
 		file_info->CurrentByteOffset = cpu_to_le64(fp->stream.pos);
 
@@ -9215,6 +9228,13 @@ static int smb2_create_link(struct ksmbd_work *work,
 	}
 
 	ksmbd_debug(SMB, "link name is %s\n", link_name);
+	if (ksmbd_share_veto_filename(share, link_name)) {
+		rc = -ENOENT;
+		ksmbd_debug(SMB, "Can't create link with vetoed name: %s\n",
+			    link_name);
+		goto out;
+	}
+
 	target_name = file_path(filp, pathname, PATH_MAX);
 	if (IS_ERR(target_name)) {
 		rc = -EINVAL;
@@ -9563,7 +9583,7 @@ static int set_file_position_info(struct ksmbd_file *fp,
 	}
 
 	if (ksmbd_stream_fd(fp) == false)
-		fp->filp->f_pos = current_byte_offset;
+		atomic64_set(&fp->pos, current_byte_offset);
 	else {
 		if (current_byte_offset > XATTR_SIZE_MAX)
 			current_byte_offset = XATTR_SIZE_MAX;
