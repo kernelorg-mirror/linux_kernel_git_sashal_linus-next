@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>linux-next Merge Run Report</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+       line-height: 1.6; color: #333; max-width: 1400px; margin: 0 auto; padding: 20px; }
+h1 { margin-bottom: 10px; }
+h2 { margin: 30px 0 15px; border-bottom: 2px solid #ddd; padding-bottom: 8px; }
+h3 { margin: 20px 0 10px; }
+.timestamp { color: #666; margin-bottom: 5px; }
+.time-range { color: #888; font-size: 0.9em; margin-bottom: 20px; }
+.summary { display: flex; gap: 15px; flex-wrap: wrap; margin: 20px 0; }
+.stat { background: #f5f5f5; border-radius: 8px; padding: 15px 20px; min-width: 120px; }
+.stat .number { font-size: 2em; font-weight: bold; }
+.stat .label { color: #666; font-size: 0.9em; }
+.stat.conflict .number { color: #9a6700; }
+.stat.rerere .number { color: #0969da; }
+.stat.build-fix .number { color: #cf222e; }
+table { width: 100%; border-collapse: collapse; margin: 15px 0; }
+th, td { padding: 8px 12px; text-align: left; border-bottom: 1px solid #eee; }
+th { background: #f5f5f5; font-weight: 600; }
+tr:hover { background: #f9f9f9; }
+.badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 0.85em;
+          font-weight: 500; }
+.badge.conflict { background: #fff8c5; color: #9a6700; }
+.badge.build-fix { background: #ffebe9; color: #cf222e; }
+.badge.rerere { background: #ddf4ff; color: #0969da; }
+.badge.next-differ { background: #fff8c5; color: #9a6700; }
+.stat.next-differ .number { color: #9a6700; }
+details { margin: 5px 0; }
+summary { cursor: pointer; padding: 5px; font-weight: 500; }
+summary:hover { background: #f5f5f5; }
+.diff { background: #1e1e1e; color: #d4d4d4; padding: 15px; border-radius: 6px;
+         overflow-x: auto; font-family: 'SFMono-Regular', Consolas, monospace;
+         font-size: 0.85em; white-space: pre; margin: 10px 0; max-height: 600px;
+         overflow-y: auto; }
+.diff .add { color: #3fb950; }
+.diff .del { color: #f85149; }
+.diff .hdr { color: #79c0ff; }
+.diff .ctx { color: #8b949e; }
+nav { position: sticky; top: 0; background: white; padding: 10px 0; border-bottom: 1px solid #ddd;
+       margin-bottom: 20px; z-index: 100; }
+nav a { margin-right: 20px; text-decoration: none; color: #0969da; }
+nav a:hover { text-decoration: underline; }
+.controls { display: flex; gap: 15px; align-items: center; margin: 10px 0; }
+.controls select { padding: 5px 10px; border: 1px solid #ccc; border-radius: 4px; }
+.controls button { padding: 5px 12px; border: 1px solid #ccc; border-radius: 4px;
+                    background: #f5f5f5; cursor: pointer; }
+.controls button:hover { background: #e5e5e5; }
+.empty-state { text-align: center; padding: 60px 20px; color: #666; }
+.empty-state .icon { font-size: 3em; color: #2ea043; }
+.empty-state p { font-size: 1.1em; margin-top: 10px; }
+.category-count { background: #f5f5f5; border-radius: 12px; padding: 2px 10px;
+                   font-size: 0.85em; color: #666; display: inline-block; margin-left: 8px; }
+</style>
+</head>
+<body>
+<h1>linux-next Merge Run Report</h1>
+<p class="timestamp">Generated: 2026-12-25 18:48 UTC</p>
+<p class="time-range">Run window: 2026-12-25 18:32 UTC &mdash; 2026-12-25 18:41 UTC</p>
+
+<nav>
+    <a href="#summary">Summary</a>
+    <a href="#interventions">All Interventions</a>
+    <a href="#by-category">By Category</a>
+</nav>
+
+<h2 id="summary">Summary</h2>
+<div class="summary">
+    <div class="stat"><div class="number">4</div><div class="label">Total Interventions</div></div>
+    <div class="stat conflict"><div class="number">0</div><div class="label">Conflicts</div></div>
+    <div class="stat rerere"><div class="number">4</div><div class="label">Rerere</div></div>
+    <div class="stat build-fix"><div class="number">0</div><div class="label">Build Fixes</div></div>
+    <div class="stat next-differ"><div class="number">0</div><div class="label">Differ from linux-next</div></div>
+    <div class="stat"><div class="number">4</div><div class="label">Trees Affected</div></div>
+    <div class="stat"><div class="number">2</div><div class="label">Categories</div></div>
+</div>
+
+<h2 id="interventions">All Interventions</h2>
+<div class="controls">
+    <label>Filter: <select id="type-filter" onchange="filterByType(this.value)">
+        <option value="all">All types</option>
+        <option value="conflict">Conflicts</option>
+        <option value="rerere">Rerere</option>
+        <option value="build-fix">Build Fixes</option>
+    </select></label>
+    <button onclick="toggleAll()">Expand / Collapse All</button>
+</div>
+<table id="main-table">
+<thead>
+<tr><th>Tree</th><th>Category</th><th>Type</th><th>Files</th><th>Time</th><th>Details</th></tr>
+</thead>
+<tbody>
+<tr data-type="rerere" data-category="fixes">
+<td><code>spi-fixes</code></td>
+<td>fixes</td>
+<td><span class="badge rerere">rerere</span></td>
+<td><code>MAINTAINERS</code></td>
+<td>18:32 UTC</td>
+<td><details><summary>View diff</summary>
+<div class="diff">bc0f52a573d23aa240b1cec639ad8c81ee67eefc
+<span class="hdr">diff --cc MAINTAINERS</span>
+<span class="ctx">index 79e7eed0eb90c,0ba12461af0d1..b2d94361d39a8</span>
+<span class="hdr">--- a/MAINTAINERS</span>
+<span class="hdr">+++ b/MAINTAINERS</span>
+<span class="ctx">@@@ -20319,14 -20036,13 +20319,21 @@@ F:	drivers/nubus</span>
+  F:	include/linux/nubus.h
+  F:	include/uapi/linux/nubus.h
+  
+ +NUVOTON MA35D1 CLOCK CONTROLLER DRIVER
+ +M:	Miquel Raynal &lt;miquel.raynal@bootlin.com&gt;
+ +L:	linux-clk@vger.kernel.org
+ +S:	Maintained
+ +F:	Documentation&#47;devicetree/bindings/clock/nuvoton,ma35d1-clk.yaml
+ +F:	drivers/clk/nuvoton/clk-ma35d1*
+ +F:	include/dt-bindings/clock/nuvoton,ma35d1-clk.h
+ +
+<span class="add">+ NUVOTON MA35D1 SPI CONTROLLER DRIVER</span>
+<span class="add">+ M:	Miquel Raynal &lt;miquel.raynal@bootlin.com&gt;</span>
+<span class="add">+ L:	linux-spi@vger.kernel.org</span>
+<span class="add">+ S:	Maintained</span>
+<span class="add">+ F:	Documentation&#47;devicetree/bindings/spi/nuvoton,ma35d1-qspi.yaml</span>
+<span class="add">+ F:	drivers/spi/spi-ma35d1-qspi.c</span>
+<span class="add">+ </span>
+  NUVOTON NCT6694 MFD DRIVER
+  M:	Ming Yu &lt;tmyu0@nuvoton.com&gt;
+  S:	Supported
+</div>
+</details></td>
+</tr>
+<tr data-type="rerere" data-category="fixes">
+<td><code>input-current</code></td>
+<td>fixes</td>
+<td><span class="badge rerere">rerere</span></td>
+<td><code>MAINTAINERS, arch/powerpc/configs/ppc6xx_defconfig, drivers/hid/hid-ids.h (+1 more)</code></td>
+<td>18:32 UTC</td>
+<td><details><summary>View diff</summary>
+<div class="diff">26dccb7c0537404d8f35f017c0219ec39ed59b7e
+<span class="hdr">diff --cc drivers/hid/hid-ids.h</span>
+<span class="ctx">index 9ff3b4fa5a275,4f6fe0986b28c..2131f8922de22</span>
+<span class="hdr">--- a/drivers/hid/hid-ids.h</span>
+<span class="hdr">+++ b/drivers/hid/hid-ids.h</span>
+<span class="ctx">@@@ -1690,12 -1648,8 +1689,9 @@@</span>
+  #define USB_DEVICE_ID_XIROKU_CSR2	0x1025
+  #define USB_DEVICE_ID_XIROKU_MPX2	0x1026
+  
+<span class="del">- #define USB_VENDOR_ID_YEALINK		0x6993</span>
+<span class="del">- #define USB_DEVICE_ID_YEALINK_P1K_P4K_B2K	0xb001</span>
+<span class="del">- </span>
+  #define USB_VENDOR_ID_YJXCHIP		0xa8a5
+  #define USB_DEVICE_ID_YJXCHIP_MOUSE	0x2255
+ +#define USB_VENDOR_ID_YJXCHIP2		0xa8a4
+  
+  #define USB_VENDOR_ID_ZEROPLUS		0x0c12
+  
+</div>
+</details></td>
+</tr>
+<tr data-type="rerere" data-category="mm">
+<td><code>pagemap-headers</code></td>
+<td>mm</td>
+<td><span class="badge rerere">rerere</span></td>
+<td><code>arch/alpha/include/asm/pgtable.h, arch/arc/include/asm/pgtable-levels.h, arch/arm/mach-pxa/pxa3xx.c (+118 more)</code></td>
+<td>18:33 UTC</td>
+<td><details><summary>View diff</summary>
+<div class="diff">daf49089b7612d01315274d809a4edb9f065a8c5
+<span class="hdr">diff --cc arch/arm/mach-pxa/pxa3xx.c</span>
+<span class="ctx">index 46f4efdfb514f,ce9e418486653..a650f4ffde49d</span>
+<span class="hdr">--- a/arch/arm/mach-pxa/pxa3xx.c</span>
+<span class="hdr">+++ b/arch/arm/mach-pxa/pxa3xx.c</span>
+<span class="ctx">@@@ -13,8 -13,11 +13,9 @@@</span>
+  #include &lt;linux/module.h&gt;
+  #include &lt;linux/kernel.h&gt;
+  #include &lt;linux/init.h&gt;
+ -#include &lt;linux/gpio-pxa.h&gt;
+  #include &lt;linux/pm.h&gt;
+  #include &lt;linux/platform_device.h&gt;
+<span class="add">+ #include &lt;linux/interrupt.h&gt;</span>
+  #include &lt;linux/irq.h&gt;
+  #include &lt;linux/irqchip.h&gt;
+  #include &lt;linux/io.h&gt;
+<span class="hdr">diff --cc arch/x86/virt/vmx/tdx/tdx.c</span>
+<span class="ctx">index ab473c13a3dd7,3636a4d6ab8b9..34d7fd08a0710</span>
+<span class="hdr">--- a/arch/x86/virt/vmx/tdx/tdx.c</span>
+<span class="hdr">+++ b/arch/x86/virt/vmx/tdx/tdx.c</span>
+<span class="ctx">@@@ -30,8 -30,8 +30,9 @@@</span>
+  #include &lt;linux/suspend.h&gt;
+  #include &lt;linux/syscore_ops.h&gt;
+  #include &lt;linux/idr.h&gt;
+ +#include &lt;linux/vmalloc.h&gt;
+  #include &lt;asm/page.h&gt;
+<span class="add">+ #include &lt;asm/cacheflush.h&gt;</span>
+  #include &lt;asm/special_insns.h&gt;
+  #include &lt;asm/msr-index.h&gt;
+  #include &lt;asm/msr.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c</span>
+<span class="ctx">index 71e2b83faa12b,b68a017afd530..8344b5af58229</span>
+<span class="hdr">--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c</span>
+<span class="ctx">@@@ -26,10 -26,8 +26,9 @@@</span>
+   */
+  
+  #include &lt;linux/file.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/sync_file.h&gt;
+  #include &lt;linux/dma-buf.h&gt;
+ +#include &lt;linux/pm_runtime.h&gt;
+  
+  #include &lt;drm/amdgpu_drm.h&gt;
+  #include &lt;drm/drm_syncobj.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c</span>
+<span class="ctx">index 65e7dd4aa14f6,e9017ff2cca73..49671cdd434d2</span>
+<span class="hdr">--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c</span>
+<span class="ctx">@@@ -25,9 -25,9 +25,8 @@@</span>
+   *          Alex Deucher
+   *          Jerome Glisse
+   */
+ -#include &lt;linux/ktime.h&gt;
+  #include &lt;linux/module.h&gt;
+  #include &lt;linux/overflow.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/pci.h&gt;
+  #include &lt;linux/dma-buf.h&gt;
+  #include &lt;linux/dma-fence-unwrap.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/amd/amdkfd/kfd_migrate.c</span>
+<span class="ctx">index 18652ecc0eb9f,460b289ddd4ef..3c994f2b380b9</span>
+<span class="hdr">--- a/drivers/gpu/drm/amd/amdkfd/kfd_migrate.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/amd/amdkfd/kfd_migrate.c</span>
+<span class="ctx">@@@ -24,8 -24,7 +24,9 @@@</span>
+  #include &lt;linux/dma-direction.h&gt;
+  #include &lt;linux/dma-mapping.h&gt;
+  #include &lt;linux/migrate.h&gt;
+<span class="add">+ #include &lt;linux/pagemap.h&gt;</span>
+ +#include &quot;amdgpu.h&quot;
+ +#include &quot;amdgpu_sdma.h&quot;
+  #include &quot;amdgpu_sync.h&quot;
+  #include &quot;amdgpu_object.h&quot;
+  #include &quot;amdgpu_vm.h&quot;
+<span class="hdr">diff --cc drivers/gpu/drm/i915/display/intel_display_power.c</span>
+<span class="ctx">index 4d6ceba82e6db,ee2a2bc1332b7..2507b1b7f54dd</span>
+<span class="hdr">--- a/drivers/gpu/drm/i915/display/intel_display_power.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/i915/display/intel_display_power.c</span>
+<span class="ctx">@@@ -4,8 -4,8 +4,9 @@@</span>
+   */
+  
+  #include &lt;linux/iopoll.h&gt;
+ +#include &lt;linux/string_choices.h&gt;
+  #include &lt;linux/string_helpers.h&gt;
+<span class="add">+ #include &lt;linux/seq_file.h&gt;</span>
+  
+  #include &lt;drm/drm_print.h&gt;
+  #include &lt;drm/intel/intel_pcode_regs.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/msm/msm_fb.c</span>
+<span class="ctx">index c6ab3ca4daca1,e8954e6a5f439..dd24aa7a5ee80</span>
+<span class="hdr">--- a/drivers/gpu/drm/msm/msm_fb.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/msm/msm_fb.c</span>
+<span class="ctx">@@@ -4,8 -4,11 +4,10 @@@</span>
+   * Author: Rob Clark &lt;robdclark@gmail.com&gt;
+   */
+  
+<span class="add">+ #include &lt;linux/seq_file.h&gt;</span>
+<span class="add">+ </span>
+  #include &lt;drm/drm_crtc.h&gt;
+  #include &lt;drm/drm_damage_helper.h&gt;
+ -#include &lt;drm/drm_file.h&gt;
+  #include &lt;drm/drm_fourcc.h&gt;
+  #include &lt;drm/drm_framebuffer.h&gt;
+  #include &lt;drm/drm_gem_framebuffer_helper.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/panfrost/panfrost_gem.c</span>
+<span class="ctx">index 518f24549b9de,68546925f16b0..0f99c3c3184da</span>
+<span class="hdr">--- a/drivers/gpu/drm/panfrost/panfrost_gem.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/panfrost/panfrost_gem.c</span>
+<span class="ctx">@@@ -7,11 -7,13 +7,13 @@@</span>
+  #include &lt;linux/slab.h&gt;
+  #include &lt;linux/dma-buf.h&gt;
+  #include &lt;linux/dma-mapping.h&gt;
+<span class="add">+ #include &lt;linux/highmem.h&gt;</span>
+<span class="add">+ #include &lt;linux/seq_file.h&gt;</span>
+  
+  #include &lt;drm/panfrost_drm.h&gt;
+ +#include &lt;drm/drm_debugfs.h&gt;
+  #include &lt;drm/drm_print.h&gt;
+  #include &quot;panfrost_device.h&quot;
+ -#include &quot;panfrost_drv.h&quot;
+  #include &quot;panfrost_gem.h&quot;
+  #include &quot;panfrost_mmu.h&quot;
+  
+<span class="hdr">diff --cc drivers/platform/x86/intel/int3472/clk_and_regulator.c</span>
+<span class="ctx">index 47dc23c518496,f2f71142867ce..4558b7d5bf7ff</span>
+<span class="hdr">--- a/drivers/platform/x86/intel/int3472/clk_and_regulator.c</span>
+<span class="hdr">+++ b/drivers/platform/x86/intel/int3472/clk_and_regulator.c</span>
+<span class="ctx">@@@ -9,10 -9,8 +9,11 @@@</span>
+  #include &lt;linux/platform_data/x86/int3472.h&gt;
+  #include &lt;linux/regulator/driver.h&gt;
+  #include &lt;linux/slab.h&gt;
+<span class="add">+ #include &lt;linux/string_helpers.h&gt;</span>
+  
+ +#include &lt;asm/cpu_device_id.h&gt;
+ +#include &lt;asm/intel-family.h&gt;
+ +
+  /*
+   * 82c0d13a-78c5-4244-9bb1-eb8b539a8d11
+   * This _DSM GUID allows controlling the sensor clk when it is not controlled
+<span class="hdr">diff --cc drivers/regulator/tps65185.c</span>
+<span class="ctx">index 33728e764eb55,14d04c1a55f25..9795aec278388</span>
+<span class="hdr">--- a/drivers/regulator/tps65185.c</span>
+<span class="hdr">+++ b/drivers/regulator/tps65185.c</span>
+<span class="ctx">@@@ -5,9 -5,9 +5,10 @@@</span>
+  
+  #include &lt;linux/cleanup.h&gt;
+  #include &lt;linux/completion.h&gt;
+ +#include &lt;linux/delay.h&gt;
+  #include &lt;linux/gpio/consumer.h&gt;
+  #include &lt;linux/i2c.h&gt;
+<span class="add">+ #include &lt;linux/interrupt.h&gt;</span>
+  #include &lt;linux/module.h&gt;
+  #include &lt;linux/mutex.h&gt;
+  #include &lt;linux/hwmon.h&gt;
+<span class="hdr">diff --cc net/ceph/osd_client.c</span>
+<span class="ctx">index b8e4740d07fe2,86b681a56e206..baa324215bd49</span>
+<span class="hdr">--- a/net/ceph/osd_client.c</span>
+<span class="hdr">+++ b/net/ceph/osd_client.c</span>
+<span class="ctx">@@@ -6,8 -6,6 +6,7 @@@</span>
+  #include &lt;linux/err.h&gt;
+  #include &lt;linux/highmem.h&gt;
+  #include &lt;linux/mm.h&gt;
+ +#include &lt;linux/overflow.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/slab.h&gt;
+  #include &lt;linux/uaccess.h&gt;
+  #ifdef CONFIG_BLOCK
+<span class="hdr">diff --cc net/sunrpc/cache.c</span>
+<span class="ctx">index 71ba385e596ac,825e47833e095..0ca0f2e8c7abc</span>
+<span class="hdr">--- a/net/sunrpc/cache.c</span>
+<span class="hdr">+++ b/net/sunrpc/cache.c</span>
+<span class="ctx">@@@ -27,8 -27,6 +27,7 @@@</span>
+  #include &lt;linux/net.h&gt;
+  #include &lt;linux/workqueue.h&gt;
+  #include &lt;linux/mutex.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+ +#include &lt;linux/uio.h&gt;
+  #include &lt;asm/ioctls.h&gt;
+  #include &lt;linux/sunrpc/types.h&gt;
+  #include &lt;linux/sunrpc/cache.h&gt;
+<span class="hdr">diff --cc net/sunrpc/rpc_pipe.c</span>
+<span class="ctx">index 438130cbb5f45,b4054fad2e033..a19b9ef337e58</span>
+<span class="hdr">--- a/net/sunrpc/rpc_pipe.c</span>
+<span class="hdr">+++ b/net/sunrpc/rpc_pipe.c</span>
+<span class="ctx">@@@ -12,10 -12,8 +12,9 @@@</span>
+  #include &lt;linux/module.h&gt;
+  #include &lt;linux/slab.h&gt;
+  #include &lt;linux/string.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/mount.h&gt;
+  #include &lt;linux/fs_context.h&gt;
+ +#include &lt;linux/pseudo_fs.h&gt;
+  #include &lt;linux/namei.h&gt;
+  #include &lt;linux/fsnotify.h&gt;
+  #include &lt;linux/kernel.h&gt;
+<span class="hdr">diff --cc security/inode.c</span>
+<span class="ctx">index edaebf0f1972d,346172b8f8147..dc96dc93e5e56</span>
+<span class="hdr">--- a/security/inode.c</span>
+<span class="hdr">+++ b/security/inode.c</span>
+<span class="ctx">@@@ -14,9 -14,7 +14,8 @@@</span>
+  #include &lt;linux/kobject.h&gt;
+  #include &lt;linux/fs.h&gt;
+  #include &lt;linux/fs_context.h&gt;
+ +#include &lt;linux/pseudo_fs.h&gt;
+  #include &lt;linux/mount.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/init.h&gt;
+  #include &lt;linux/namei.h&gt;
+  #include &lt;linux/security.h&gt;
+</div>
+</details></td>
+</tr>
+<tr data-type="rerere" data-category="mm">
+<td><code>mm-next</code></td>
+<td>mm</td>
+<td><span class="badge rerere">rerere</span></td>
+<td><code>MAINTAINERS, drivers/iio/accel/fxls8962af-core.c, drivers/iio/pressure/bmp280-core.c (+8 more)</code></td>
+<td>18:41 UTC</td>
+<td><details><summary>View diff</summary>
+<div class="diff">cc5e2aaf3f7f06980da8800aeb519172f4a2f202
+</div>
+</details></td>
+</tr>
+</tbody></table>
+<h2 id="by-category">By Category</h2>
+<h3>fixes <span class="category-count">2</span></h3>
+<table>
+<thead>
+<tr><th>Tree</th><th>Type</th><th>Files</th><th>Time</th><th>Details</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><code>spi-fixes</code></td>
+<td><span class="badge rerere">rerere</span></td>
+<td><code>MAINTAINERS</code></td>
+<td>18:32 UTC</td>
+<td><details><summary>View diff</summary>
+<div class="diff">bc0f52a573d23aa240b1cec639ad8c81ee67eefc
+<span class="hdr">diff --cc MAINTAINERS</span>
+<span class="ctx">index 79e7eed0eb90c,0ba12461af0d1..b2d94361d39a8</span>
+<span class="hdr">--- a/MAINTAINERS</span>
+<span class="hdr">+++ b/MAINTAINERS</span>
+<span class="ctx">@@@ -20319,14 -20036,13 +20319,21 @@@ F:	drivers/nubus</span>
+  F:	include/linux/nubus.h
+  F:	include/uapi/linux/nubus.h
+  
+ +NUVOTON MA35D1 CLOCK CONTROLLER DRIVER
+ +M:	Miquel Raynal &lt;miquel.raynal@bootlin.com&gt;
+ +L:	linux-clk@vger.kernel.org
+ +S:	Maintained
+ +F:	Documentation&#47;devicetree/bindings/clock/nuvoton,ma35d1-clk.yaml
+ +F:	drivers/clk/nuvoton/clk-ma35d1*
+ +F:	include/dt-bindings/clock/nuvoton,ma35d1-clk.h
+ +
+<span class="add">+ NUVOTON MA35D1 SPI CONTROLLER DRIVER</span>
+<span class="add">+ M:	Miquel Raynal &lt;miquel.raynal@bootlin.com&gt;</span>
+<span class="add">+ L:	linux-spi@vger.kernel.org</span>
+<span class="add">+ S:	Maintained</span>
+<span class="add">+ F:	Documentation&#47;devicetree/bindings/spi/nuvoton,ma35d1-qspi.yaml</span>
+<span class="add">+ F:	drivers/spi/spi-ma35d1-qspi.c</span>
+<span class="add">+ </span>
+  NUVOTON NCT6694 MFD DRIVER
+  M:	Ming Yu &lt;tmyu0@nuvoton.com&gt;
+  S:	Supported
+</div>
+</details></td>
+</tr>
+<tr>
+<td><code>input-current</code></td>
+<td><span class="badge rerere">rerere</span></td>
+<td><code>MAINTAINERS, arch/powerpc/configs/ppc6xx_defconfig, drivers/hid/hid-ids.h (+1 more)</code></td>
+<td>18:32 UTC</td>
+<td><details><summary>View diff</summary>
+<div class="diff">26dccb7c0537404d8f35f017c0219ec39ed59b7e
+<span class="hdr">diff --cc drivers/hid/hid-ids.h</span>
+<span class="ctx">index 9ff3b4fa5a275,4f6fe0986b28c..2131f8922de22</span>
+<span class="hdr">--- a/drivers/hid/hid-ids.h</span>
+<span class="hdr">+++ b/drivers/hid/hid-ids.h</span>
+<span class="ctx">@@@ -1690,12 -1648,8 +1689,9 @@@</span>
+  #define USB_DEVICE_ID_XIROKU_CSR2	0x1025
+  #define USB_DEVICE_ID_XIROKU_MPX2	0x1026
+  
+<span class="del">- #define USB_VENDOR_ID_YEALINK		0x6993</span>
+<span class="del">- #define USB_DEVICE_ID_YEALINK_P1K_P4K_B2K	0xb001</span>
+<span class="del">- </span>
+  #define USB_VENDOR_ID_YJXCHIP		0xa8a5
+  #define USB_DEVICE_ID_YJXCHIP_MOUSE	0x2255
+ +#define USB_VENDOR_ID_YJXCHIP2		0xa8a4
+  
+  #define USB_VENDOR_ID_ZEROPLUS		0x0c12
+  
+</div>
+</details></td>
+</tr>
+</tbody></table>
+<h3>mm <span class="category-count">2</span></h3>
+<table>
+<thead>
+<tr><th>Tree</th><th>Type</th><th>Files</th><th>Time</th><th>Details</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><code>pagemap-headers</code></td>
+<td><span class="badge rerere">rerere</span></td>
+<td><code>arch/alpha/include/asm/pgtable.h, arch/arc/include/asm/pgtable-levels.h, arch/arm/mach-pxa/pxa3xx.c (+118 more)</code></td>
+<td>18:33 UTC</td>
+<td><details><summary>View diff</summary>
+<div class="diff">daf49089b7612d01315274d809a4edb9f065a8c5
+<span class="hdr">diff --cc arch/arm/mach-pxa/pxa3xx.c</span>
+<span class="ctx">index 46f4efdfb514f,ce9e418486653..a650f4ffde49d</span>
+<span class="hdr">--- a/arch/arm/mach-pxa/pxa3xx.c</span>
+<span class="hdr">+++ b/arch/arm/mach-pxa/pxa3xx.c</span>
+<span class="ctx">@@@ -13,8 -13,11 +13,9 @@@</span>
+  #include &lt;linux/module.h&gt;
+  #include &lt;linux/kernel.h&gt;
+  #include &lt;linux/init.h&gt;
+ -#include &lt;linux/gpio-pxa.h&gt;
+  #include &lt;linux/pm.h&gt;
+  #include &lt;linux/platform_device.h&gt;
+<span class="add">+ #include &lt;linux/interrupt.h&gt;</span>
+  #include &lt;linux/irq.h&gt;
+  #include &lt;linux/irqchip.h&gt;
+  #include &lt;linux/io.h&gt;
+<span class="hdr">diff --cc arch/x86/virt/vmx/tdx/tdx.c</span>
+<span class="ctx">index ab473c13a3dd7,3636a4d6ab8b9..34d7fd08a0710</span>
+<span class="hdr">--- a/arch/x86/virt/vmx/tdx/tdx.c</span>
+<span class="hdr">+++ b/arch/x86/virt/vmx/tdx/tdx.c</span>
+<span class="ctx">@@@ -30,8 -30,8 +30,9 @@@</span>
+  #include &lt;linux/suspend.h&gt;
+  #include &lt;linux/syscore_ops.h&gt;
+  #include &lt;linux/idr.h&gt;
+ +#include &lt;linux/vmalloc.h&gt;
+  #include &lt;asm/page.h&gt;
+<span class="add">+ #include &lt;asm/cacheflush.h&gt;</span>
+  #include &lt;asm/special_insns.h&gt;
+  #include &lt;asm/msr-index.h&gt;
+  #include &lt;asm/msr.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c</span>
+<span class="ctx">index 71e2b83faa12b,b68a017afd530..8344b5af58229</span>
+<span class="hdr">--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_cs.c</span>
+<span class="ctx">@@@ -26,10 -26,8 +26,9 @@@</span>
+   */
+  
+  #include &lt;linux/file.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/sync_file.h&gt;
+  #include &lt;linux/dma-buf.h&gt;
+ +#include &lt;linux/pm_runtime.h&gt;
+  
+  #include &lt;drm/amdgpu_drm.h&gt;
+  #include &lt;drm/drm_syncobj.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c</span>
+<span class="ctx">index 65e7dd4aa14f6,e9017ff2cca73..49671cdd434d2</span>
+<span class="hdr">--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gem.c</span>
+<span class="ctx">@@@ -25,9 -25,9 +25,8 @@@</span>
+   *          Alex Deucher
+   *          Jerome Glisse
+   */
+ -#include &lt;linux/ktime.h&gt;
+  #include &lt;linux/module.h&gt;
+  #include &lt;linux/overflow.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/pci.h&gt;
+  #include &lt;linux/dma-buf.h&gt;
+  #include &lt;linux/dma-fence-unwrap.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/amd/amdkfd/kfd_migrate.c</span>
+<span class="ctx">index 18652ecc0eb9f,460b289ddd4ef..3c994f2b380b9</span>
+<span class="hdr">--- a/drivers/gpu/drm/amd/amdkfd/kfd_migrate.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/amd/amdkfd/kfd_migrate.c</span>
+<span class="ctx">@@@ -24,8 -24,7 +24,9 @@@</span>
+  #include &lt;linux/dma-direction.h&gt;
+  #include &lt;linux/dma-mapping.h&gt;
+  #include &lt;linux/migrate.h&gt;
+<span class="add">+ #include &lt;linux/pagemap.h&gt;</span>
+ +#include &quot;amdgpu.h&quot;
+ +#include &quot;amdgpu_sdma.h&quot;
+  #include &quot;amdgpu_sync.h&quot;
+  #include &quot;amdgpu_object.h&quot;
+  #include &quot;amdgpu_vm.h&quot;
+<span class="hdr">diff --cc drivers/gpu/drm/i915/display/intel_display_power.c</span>
+<span class="ctx">index 4d6ceba82e6db,ee2a2bc1332b7..2507b1b7f54dd</span>
+<span class="hdr">--- a/drivers/gpu/drm/i915/display/intel_display_power.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/i915/display/intel_display_power.c</span>
+<span class="ctx">@@@ -4,8 -4,8 +4,9 @@@</span>
+   */
+  
+  #include &lt;linux/iopoll.h&gt;
+ +#include &lt;linux/string_choices.h&gt;
+  #include &lt;linux/string_helpers.h&gt;
+<span class="add">+ #include &lt;linux/seq_file.h&gt;</span>
+  
+  #include &lt;drm/drm_print.h&gt;
+  #include &lt;drm/intel/intel_pcode_regs.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/msm/msm_fb.c</span>
+<span class="ctx">index c6ab3ca4daca1,e8954e6a5f439..dd24aa7a5ee80</span>
+<span class="hdr">--- a/drivers/gpu/drm/msm/msm_fb.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/msm/msm_fb.c</span>
+<span class="ctx">@@@ -4,8 -4,11 +4,10 @@@</span>
+   * Author: Rob Clark &lt;robdclark@gmail.com&gt;
+   */
+  
+<span class="add">+ #include &lt;linux/seq_file.h&gt;</span>
+<span class="add">+ </span>
+  #include &lt;drm/drm_crtc.h&gt;
+  #include &lt;drm/drm_damage_helper.h&gt;
+ -#include &lt;drm/drm_file.h&gt;
+  #include &lt;drm/drm_fourcc.h&gt;
+  #include &lt;drm/drm_framebuffer.h&gt;
+  #include &lt;drm/drm_gem_framebuffer_helper.h&gt;
+<span class="hdr">diff --cc drivers/gpu/drm/panfrost/panfrost_gem.c</span>
+<span class="ctx">index 518f24549b9de,68546925f16b0..0f99c3c3184da</span>
+<span class="hdr">--- a/drivers/gpu/drm/panfrost/panfrost_gem.c</span>
+<span class="hdr">+++ b/drivers/gpu/drm/panfrost/panfrost_gem.c</span>
+<span class="ctx">@@@ -7,11 -7,13 +7,13 @@@</span>
+  #include &lt;linux/slab.h&gt;
+  #include &lt;linux/dma-buf.h&gt;
+  #include &lt;linux/dma-mapping.h&gt;
+<span class="add">+ #include &lt;linux/highmem.h&gt;</span>
+<span class="add">+ #include &lt;linux/seq_file.h&gt;</span>
+  
+  #include &lt;drm/panfrost_drm.h&gt;
+ +#include &lt;drm/drm_debugfs.h&gt;
+  #include &lt;drm/drm_print.h&gt;
+  #include &quot;panfrost_device.h&quot;
+ -#include &quot;panfrost_drv.h&quot;
+  #include &quot;panfrost_gem.h&quot;
+  #include &quot;panfrost_mmu.h&quot;
+  
+<span class="hdr">diff --cc drivers/platform/x86/intel/int3472/clk_and_regulator.c</span>
+<span class="ctx">index 47dc23c518496,f2f71142867ce..4558b7d5bf7ff</span>
+<span class="hdr">--- a/drivers/platform/x86/intel/int3472/clk_and_regulator.c</span>
+<span class="hdr">+++ b/drivers/platform/x86/intel/int3472/clk_and_regulator.c</span>
+<span class="ctx">@@@ -9,10 -9,8 +9,11 @@@</span>
+  #include &lt;linux/platform_data/x86/int3472.h&gt;
+  #include &lt;linux/regulator/driver.h&gt;
+  #include &lt;linux/slab.h&gt;
+<span class="add">+ #include &lt;linux/string_helpers.h&gt;</span>
+  
+ +#include &lt;asm/cpu_device_id.h&gt;
+ +#include &lt;asm/intel-family.h&gt;
+ +
+  /*
+   * 82c0d13a-78c5-4244-9bb1-eb8b539a8d11
+   * This _DSM GUID allows controlling the sensor clk when it is not controlled
+<span class="hdr">diff --cc drivers/regulator/tps65185.c</span>
+<span class="ctx">index 33728e764eb55,14d04c1a55f25..9795aec278388</span>
+<span class="hdr">--- a/drivers/regulator/tps65185.c</span>
+<span class="hdr">+++ b/drivers/regulator/tps65185.c</span>
+<span class="ctx">@@@ -5,9 -5,9 +5,10 @@@</span>
+  
+  #include &lt;linux/cleanup.h&gt;
+  #include &lt;linux/completion.h&gt;
+ +#include &lt;linux/delay.h&gt;
+  #include &lt;linux/gpio/consumer.h&gt;
+  #include &lt;linux/i2c.h&gt;
+<span class="add">+ #include &lt;linux/interrupt.h&gt;</span>
+  #include &lt;linux/module.h&gt;
+  #include &lt;linux/mutex.h&gt;
+  #include &lt;linux/hwmon.h&gt;
+<span class="hdr">diff --cc net/ceph/osd_client.c</span>
+<span class="ctx">index b8e4740d07fe2,86b681a56e206..baa324215bd49</span>
+<span class="hdr">--- a/net/ceph/osd_client.c</span>
+<span class="hdr">+++ b/net/ceph/osd_client.c</span>
+<span class="ctx">@@@ -6,8 -6,6 +6,7 @@@</span>
+  #include &lt;linux/err.h&gt;
+  #include &lt;linux/highmem.h&gt;
+  #include &lt;linux/mm.h&gt;
+ +#include &lt;linux/overflow.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/slab.h&gt;
+  #include &lt;linux/uaccess.h&gt;
+  #ifdef CONFIG_BLOCK
+<span class="hdr">diff --cc net/sunrpc/cache.c</span>
+<span class="ctx">index 71ba385e596ac,825e47833e095..0ca0f2e8c7abc</span>
+<span class="hdr">--- a/net/sunrpc/cache.c</span>
+<span class="hdr">+++ b/net/sunrpc/cache.c</span>
+<span class="ctx">@@@ -27,8 -27,6 +27,7 @@@</span>
+  #include &lt;linux/net.h&gt;
+  #include &lt;linux/workqueue.h&gt;
+  #include &lt;linux/mutex.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+ +#include &lt;linux/uio.h&gt;
+  #include &lt;asm/ioctls.h&gt;
+  #include &lt;linux/sunrpc/types.h&gt;
+  #include &lt;linux/sunrpc/cache.h&gt;
+<span class="hdr">diff --cc net/sunrpc/rpc_pipe.c</span>
+<span class="ctx">index 438130cbb5f45,b4054fad2e033..a19b9ef337e58</span>
+<span class="hdr">--- a/net/sunrpc/rpc_pipe.c</span>
+<span class="hdr">+++ b/net/sunrpc/rpc_pipe.c</span>
+<span class="ctx">@@@ -12,10 -12,8 +12,9 @@@</span>
+  #include &lt;linux/module.h&gt;
+  #include &lt;linux/slab.h&gt;
+  #include &lt;linux/string.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/mount.h&gt;
+  #include &lt;linux/fs_context.h&gt;
+ +#include &lt;linux/pseudo_fs.h&gt;
+  #include &lt;linux/namei.h&gt;
+  #include &lt;linux/fsnotify.h&gt;
+  #include &lt;linux/kernel.h&gt;
+<span class="hdr">diff --cc security/inode.c</span>
+<span class="ctx">index edaebf0f1972d,346172b8f8147..dc96dc93e5e56</span>
+<span class="hdr">--- a/security/inode.c</span>
+<span class="hdr">+++ b/security/inode.c</span>
+<span class="ctx">@@@ -14,9 -14,7 +14,8 @@@</span>
+  #include &lt;linux/kobject.h&gt;
+  #include &lt;linux/fs.h&gt;
+  #include &lt;linux/fs_context.h&gt;
+ +#include &lt;linux/pseudo_fs.h&gt;
+  #include &lt;linux/mount.h&gt;
+<span class="del">- #include &lt;linux/pagemap.h&gt;</span>
+  #include &lt;linux/init.h&gt;
+  #include &lt;linux/namei.h&gt;
+  #include &lt;linux/security.h&gt;
+</div>
+</details></td>
+</tr>
+<tr>
+<td><code>mm-next</code></td>
+<td><span class="badge rerere">rerere</span></td>
+<td><code>MAINTAINERS, drivers/iio/accel/fxls8962af-core.c, drivers/iio/pressure/bmp280-core.c (+8 more)</code></td>
+<td>18:41 UTC</td>
+<td><details><summary>View diff</summary>
+<div class="diff">cc5e2aaf3f7f06980da8800aeb519172f4a2f202
+</div>
+</details></td>
+</tr>
+</tbody></table>
+
+<script>
+function filterByType(type) {
+    var rows = document.querySelectorAll('#main-table tbody tr');
+    for (var i = 0; i < rows.length; i++) {
+        rows[i].style.display = (type === 'all' || rows[i].dataset.type === type) ? '' : 'none';
+    }
+}
+function toggleAll() {
+    var details = document.querySelectorAll('details');
+    var anyOpen = false;
+    for (var i = 0; i < details.length; i++) {
+        if (details[i].open) { anyOpen = true; break; }
+    }
+    for (var i = 0; i < details.length; i++) {
+        details[i].open = !anyOpen;
+    }
+}
+</script>
+</body></html>
