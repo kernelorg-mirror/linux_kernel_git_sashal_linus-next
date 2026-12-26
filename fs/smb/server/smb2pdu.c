@@ -18,6 +18,7 @@
 #include <linux/filelock.h>
 #include <linux/fileattr.h>
 #include <linux/math.h>
+#include <linux/string_choices.h>
 #include <linux/timekeeping.h>
 #include <linux/unaligned.h>
 #include <linux/vmalloc.h>
@@ -2176,8 +2177,8 @@ int smb2_handle_negotiate(struct ksmbd_work *work)
 			    "RDMA transform negotiation: transport=%s context=%s encryption=%s cipher=0x%04x\n",
 			    conn->transport->ops->rdma_read ? "rdma" : "tcp",
 			    conn->rdma_transform_negotiated ? "present" : "absent",
-			    conn->rdma_transform_ids &
-			    BIT(SMB2_RDMA_TRANSFORM_ENCRYPTION) ? "enabled" : "disabled",
+			    str_enabled_disabled(conn->rdma_transform_ids &
+						 BIT(SMB2_RDMA_TRANSFORM_ENCRYPTION)),
 			    le16_to_cpu(conn->cipher_type));
 
 		rc = init_smb3_11_server(conn);
