@@ -114,12 +114,8 @@ void __of_remove_property_sysfs(struct device_node *np, const struct property *p
 void __of_update_property_sysfs(struct device_node *np, struct property *newprop,
 		const struct property *oldprop)
 {
-	/* At early boot, bail out and defer setup to of_init() */
-	if (!of_kset)
-		return;
-
 	if (oldprop)
-		__of_sysfs_remove_bin_file(np, oldprop);
+		__of_remove_property_sysfs(np, oldprop);
 	__of_add_property_sysfs(np, newprop);
 }
 
