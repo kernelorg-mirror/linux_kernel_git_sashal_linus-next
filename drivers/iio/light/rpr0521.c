@@ -372,15 +372,19 @@ static int rpr0521_set_power_state(struct rpr0521_data *data, bool on,
 	/* If _resume() was not called, enable measurement now. */
 	if (data->als_ps_need_en) {
 		ret = rpr0521_als_enable(data, RPR0521_MODE_ALS_ENABLE);
-		if (ret)
+		if (ret) {
+			pm_runtime_put_autosuspend(&data->client->dev);
 			return ret;
+		}
 		data->als_ps_need_en = false;
 	}
 
 	if (data->pxs_ps_need_en) {
 		ret = rpr0521_pxs_enable(data, RPR0521_MODE_PXS_ENABLE);
-		if (ret)
+		if (ret) {
+			pm_runtime_put_autosuspend(&data->client->dev);
 			return ret;
+		}
 		data->pxs_ps_need_en = false;
 	}
 #endif

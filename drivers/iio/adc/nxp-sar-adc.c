@@ -493,6 +493,7 @@ static int nxp_sar_adc_start_conversion(struct nxp_sar_adc *info, bool raw)
 
 static int nxp_sar_adc_read_channel(struct nxp_sar_adc *info, int channel)
 {
+	long time_left;
 	int ret;
 
 	info->current_channel = channel;
@@ -505,9 +506,12 @@ static int nxp_sar_adc_read_channel(struct nxp_sar_adc *info, int channel)
 	if (ret < 0)
 		goto out_disable;
 
-	if (!wait_for_completion_interruptible_timeout(&info->completion,
-						       NXP_SAR_ADC_CONV_TIMEOUT))
+	time_left = wait_for_completion_interruptible_timeout(&info->completion,
+							      NXP_SAR_ADC_CONV_TIMEOUT);
+	if (!time_left)
 		ret = -ETIMEDOUT;
+	else if (time_left < 0)
+		ret = time_left;
 
 	nxp_sar_adc_stop_conversion(info);
 

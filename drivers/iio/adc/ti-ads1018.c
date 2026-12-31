@@ -8,6 +8,7 @@
 #include <linux/array_size.h>
 #include <linux/bitfield.h>
 #include <linux/bitmap.h>
+#include <linux/delay.h>
 #include <linux/dev_printk.h>
 #include <linux/gpio/consumer.h>
 #include <linux/interrupt.h>
@@ -247,24 +248,9 @@ static int ads1018_spi_read_exclusive(struct ads1018 *ads1018, __be16 *cnv,
 static int ads1018_single_shot(struct ads1018 *ads1018,
 			       struct iio_chan_spec const *chan, u16 *cnv)
 {
-	u8 max_drate_mode = ads1018->chip_info->num_data_rate_mode_to_hz - 1;
-	u32 drate = ads1018->chip_info->data_rate_mode_to_hz[max_drate_mode];
+	u8 drate_mode = ads1018->chan_data[chan->scan_index].data_rate_mode;
+	u32 drate = ads1018->chip_info->data_rate_mode_to_hz[drate_mode];
 	u8 pga_mode = ads1018->chan_data[chan->scan_index].pga_mode;
-	struct spi_transfer xfer[2] = {
-		{
-			.tx_buf = ads1018->tx_buf,
-			.len = sizeof(ads1018->tx_buf[0]),
-			.delay = {
-				.value = ads1018_calc_delay(drate),
-				.unit = SPI_DELAY_UNIT_USECS,
-			},
-			.cs_change = 1, /* 16-bit mode requires CS de-assert */
-		},
-		{
-			.rx_buf = ads1018->rx_buf,
-			.len = sizeof(ads1018->rx_buf[0]),
-		},
-	};
 	u16 cfg;
 	int ret;
 
@@ -272,13 +258,21 @@ static int ads1018_single_shot(struct ads1018 *ads1018,
 	cfg |= FIELD_PREP(ADS1018_CFG_MUX_MASK, chan->scan_index);
 	cfg |= FIELD_PREP(ADS1018_CFG_PGA_MASK, pga_mode);
 	cfg |= FIELD_PREP(ADS1018_CFG_MODE_MASK, ADS1018_MODE_ONESHOT);
-	cfg |= FIELD_PREP(ADS1018_CFG_DRATE_MASK, max_drate_mode);
+	cfg |= FIELD_PREP(ADS1018_CFG_DRATE_MASK, drate_mode);
 
 	if (chan->type == IIO_TEMP)
 		cfg |= ADS1018_CFG_TS_MODE_EN;
 
 	ads1018->tx_buf[0] = cpu_to_be16(cfg);
-	ret = spi_sync_transfer(ads1018->spi, xfer, ARRAY_SIZE(xfer));
+	ret = spi_write(ads1018->spi, ads1018->tx_buf,
+			sizeof(ads1018->tx_buf[0]));
+	if (ret)
+		return ret;
+
+	fsleep(ads1018_calc_delay(drate));
+
+	ret = spi_read(ads1018->spi, ads1018->rx_buf,
+		       sizeof(ads1018->rx_buf[0]));
 	if (ret)
 		return ret;
 

@@ -370,12 +370,21 @@ static const struct regmap_access_table veml6030_writable_table = {
 };
 
 static const struct regmap_range veml6030_volatile_ranges[] = {
-	regmap_reg_range(VEML6030_REG_ALS_DATA, VEML6030_REG_WH_DATA),
+	regmap_reg_range(VEML6030_REG_ALS_DATA, VEML6030_REG_ALS_INT),
 };
 
 static const struct regmap_access_table veml6030_volatile_table = {
 	.yes_ranges = veml6030_volatile_ranges,
 	.n_yes_ranges = ARRAY_SIZE(veml6030_volatile_ranges),
+};
+
+static const struct regmap_range veml6030_precious_ranges[] = {
+	regmap_reg_range(VEML6030_REG_ALS_INT, VEML6030_REG_ALS_INT),
+};
+
+static const struct regmap_access_table veml6030_precious_table = {
+	.yes_ranges = veml6030_precious_ranges,
+	.n_yes_ranges = ARRAY_SIZE(veml6030_precious_ranges),
 };
 
 static const struct regmap_config veml6030_regmap_config = {
@@ -387,6 +396,7 @@ static const struct regmap_config veml6030_regmap_config = {
 	.rd_table = &veml6030_readable_table,
 	.wr_table = &veml6030_writable_table,
 	.volatile_table = &veml6030_volatile_table,
+	.precious_table = &veml6030_precious_table,
 	.cache_type = REGCACHE_RBTREE,
 };
 

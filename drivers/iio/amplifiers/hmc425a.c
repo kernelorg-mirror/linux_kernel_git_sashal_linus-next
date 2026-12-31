@@ -377,7 +377,7 @@ static int hmc425a_probe(struct platform_device *pdev)
 		return -ENODEV;
 	}
 
-	ret = devm_regulator_get_enable(&pdev->dev, "vcc-supply");
+	ret = devm_regulator_get_enable(&pdev->dev, "vcc");
 	if (ret)
 		return ret;
 

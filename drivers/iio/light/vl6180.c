@@ -495,6 +495,13 @@ static int vl6180_write_raw(struct iio_dev *indio_dev,
 
 	case IIO_CHAN_INFO_SAMP_FREQ:
 	{
+		/*
+		 * val2 is not accounted for in rounding to hardware
+		 * supported values
+		 */
+		if (val <= 0 || val2 < 0)
+			return -EINVAL;
+
 		guard(mutex)(&data->lock);
 		switch (chan->type) {
 		case IIO_DISTANCE:
