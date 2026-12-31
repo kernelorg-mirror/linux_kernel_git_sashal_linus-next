@@ -1041,10 +1041,17 @@ EXPORT_SYMBOL_NS_GPL(iio_write_channel_ext_info, "IIO_CONSUMER");
 
 ssize_t iio_read_channel_label(struct iio_channel *chan, char *buf)
 {
+	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(chan->indio_dev);
+
 	if (!buf || offset_in_page(buf)) {
 		pr_err("iio: invalid label read buffer\n");
 		return -EINVAL;
 	}
+
+	guard(mutex)(&iio_dev_opaque->info_exist_lock);
+
+	if (!chan->indio_dev->info)
+		return -ENODEV;
 
 	return do_iio_read_channel_label(chan->indio_dev, chan->channel, buf);
 }

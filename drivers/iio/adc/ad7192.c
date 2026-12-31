@@ -983,7 +983,12 @@ static int __ad7192_write_raw(struct iio_dev *indio_dev,
 		}
 		return -EINVAL;
 	case IIO_CHAN_INFO_SAMP_FREQ:
-		if (!val)
+		/*
+		 * A divider of at least 1 needs val * f_order * 1024 <= fclk,
+		 * so a larger val is invalid. Reject it before multiplying,
+		 * because the product can wrap to 0 or to a valid-looking value.
+		 */
+		if (val <= 0 || val > st->fclk / 1024)
 			return -EINVAL;
 
 		div = st->fclk / (val * ad7192_get_f_order(st) * 1024);

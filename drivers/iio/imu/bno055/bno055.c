@@ -20,10 +20,10 @@
 #include <linux/debugfs.h>
 #include <linux/device.h>
 #include <linux/firmware.h>
-#include <linux/gpio/consumer.h>
 #include <linux/module.h>
 #include <linux/mutex.h>
 #include <linux/regmap.h>
+#include <linux/reset.h>
 #include <linux/util_macros.h>
 
 #include <linux/iio/buffer.h>
@@ -208,7 +208,7 @@ struct bno055_priv {
 	int xfer_burst_break_thr;
 	struct mutex lock;
 	u8 uid[BNO055_UID_LEN];
-	struct gpio_desc *reset_gpio;
+	struct reset_control *reset;
 	bool sw_reset;
 	union {
 		IIO_DECLARE_BUFFER_WITH_TS(__le16, chans, BNO055_SCAN_CH_COUNT);
@@ -354,10 +354,10 @@ static int bno055_system_reset(struct bno055_priv *priv)
 {
 	int ret;
 
-	if (priv->reset_gpio) {
-		gpiod_set_value_cansleep(priv->reset_gpio, 0);
+	if (priv->reset) {
+		reset_control_assert(priv->reset);
 		usleep_range(5000, 10000);
-		gpiod_set_value_cansleep(priv->reset_gpio, 1);
+		reset_control_deassert(priv->reset);
 	} else if (priv->sw_reset) {
 		ret = regmap_write(priv->regmap, BNO055_SYS_TRIGGER_REG,
 				   BNO055_SYS_TRIGGER_RST_SYS);
@@ -1603,17 +1603,18 @@ int bno055_probe(struct device *dev, struct regmap *regmap,
 	priv->xfer_burst_break_thr = xfer_burst_break_thr;
 	priv->sw_reset = sw_reset;
 
-	priv->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_LOW);
-	if (IS_ERR(priv->reset_gpio))
-		return dev_err_probe(dev, PTR_ERR(priv->reset_gpio), "Failed to get reset GPIO\n");
+	priv->reset = devm_reset_control_get_optional_exclusive(dev, NULL);
+	if (IS_ERR(priv->reset))
+		return dev_err_probe(dev, PTR_ERR(priv->reset),
+				     "Failed to get reset controller\n");
 
 	priv->clk = devm_clk_get_optional_enabled(dev, "clk");
 	if (IS_ERR(priv->clk))
 		return dev_err_probe(dev, PTR_ERR(priv->clk), "Failed to get CLK\n");
 
-	if (priv->reset_gpio) {
+	if (priv->reset) {
 		usleep_range(5000, 10000);
-		gpiod_set_value_cansleep(priv->reset_gpio, 1);
+		reset_control_deassert(priv->reset);
 		usleep_range(650000, 750000);
 	} else if (!sw_reset) {
 		dev_warn(dev, "No usable reset method; IMU may be unreliable\n");
@@ -1633,7 +1634,7 @@ int bno055_probe(struct device *dev, struct regmap *regmap,
 	 * we don't write to unknown chips), so we perform SW reset only after
 	 * chip magic ID check
 	 */
-	if (!priv->reset_gpio) {
+	if (!priv->reset) {
 		ret = bno055_system_reset(priv);
 		if (ret)
 			return ret;

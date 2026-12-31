@@ -372,7 +372,7 @@ struct iio_poll_func
 	va_list vargs;
 	struct iio_poll_func *pf;
 
-	pf = kmalloc_obj(*pf);
+	pf = kzalloc_obj(*pf);
 	if (!pf)
 		return NULL;
 	va_start(vargs, fmt);

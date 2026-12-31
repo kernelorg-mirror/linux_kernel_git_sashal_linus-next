@@ -122,7 +122,7 @@ static const struct iio_chan_spec ad7405_channel = {
 	.type = IIO_VOLTAGE,
 	.info_mask_shared_by_type = BIT(IIO_CHAN_INFO_SCALE) |
 			BIT(IIO_CHAN_INFO_OFFSET),
-	.info_mask_shared_by_all = IIO_CHAN_INFO_SAMP_FREQ |
+	.info_mask_shared_by_all = BIT(IIO_CHAN_INFO_SAMP_FREQ) |
 			BIT(IIO_CHAN_INFO_OVERSAMPLING_RATIO),
 	.info_mask_shared_by_all_available =
 			BIT(IIO_CHAN_INFO_OVERSAMPLING_RATIO),

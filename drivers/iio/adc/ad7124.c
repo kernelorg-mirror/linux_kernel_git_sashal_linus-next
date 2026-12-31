@@ -17,6 +17,7 @@
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
 #include <linux/kfifo.h>
+#include <linux/math64.h>
 #include <linux/minmax.h>
 #include <linux/module.h>
 #include <linux/property.h>
@@ -349,7 +350,8 @@ static u32 ad7124_get_fadc_divisor(struct ad7124_state *st, unsigned int channel
 static void ad7124_set_channel_odr(struct ad7124_state *st, unsigned int channel)
 {
 	struct ad7124_channel_config *cfg = &st->channels[channel].cfg;
-	unsigned int fclk, factor, divisor, odr_sel_bits;
+	unsigned int fclk, factor, odr_sel_bits;
+	u64 divisor;
 
 	fclk = ad7124_get_fclk_hz(st);
 	factor = ad7124_get_fs_factor(st, channel);
@@ -362,9 +364,10 @@ static void ad7124_set_channel_odr(struct ad7124_state *st, unsigned int channel
 	 * FS[10:0] are the bits in the filter register
 	 * FS[10:0] can have a value from 1 to 2047
 	 */
-	divisor = cfg->requested_odr * factor +
+	divisor = (u64)cfg->requested_odr * factor +
 		  cfg->requested_odr_micro * factor / MICRO;
-	odr_sel_bits = clamp(DIV_ROUND_CLOSEST(fclk, divisor), 1, 2047);
+	divisor = max(divisor, 1);
+	odr_sel_bits = clamp(DIV64_U64_ROUND_CLOSEST(fclk, divisor), 1, 2047);
 
 	st->channels[channel].cfg.odr_sel_bits = odr_sel_bits;
 }
@@ -866,7 +869,7 @@ static int ad7124_write_raw(struct iio_dev *indio_dev,
 
 		return 0;
 	case IIO_CHAN_INFO_SCALE:
-		if (val != 0)
+		if (val != 0 || val2 <= 0)
 			return -EINVAL;
 
 		if (st->channels[chan->address].cfg.bipolar)

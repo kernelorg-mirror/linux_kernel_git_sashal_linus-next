@@ -118,7 +118,7 @@
  *	  measurement to ensure data consistency
  * @regmap: Regmap of the device registers
  * @regmap_ee: Regmap of the device EEPROM which can be cached
- * @emissivity: Object emissivity from 0 to 1000 where 1000 = 1
+ * @emissivity: Object emissivity from 1 to 1000 where 1000 = 1
  * @regulator: Regulator of the device
  * @powerstatus: Current POWER status of the device
  * @interaction_ts: Timestamp of the last temperature read that is used
@@ -765,10 +765,14 @@ static int mlx90635_write_raw(struct iio_dev *indio_dev,
 
 	switch (mask) {
 	case IIO_CHAN_INFO_CALIBEMISSIVITY:
-		/* Confirm we are within 0 and 1.0 */
-		if (val < 0 || val2 < 0 || val > 1 ||
-		    (val == 1 && val2 != 0))
+		/* Accept only positive values */
+		if (val < 0 || val2 < 0)
 			return -EINVAL;
+
+		/* Confirm we are within 0.001 and 1.0 */
+		if (val > 1 || (val == 1 && val2 != 0) || (val == 0 && val2 < 1000))
+			return -ERANGE;
+
 		data->emissivity = val * 1000 + val2 / 1000;
 		return 0;
 	case IIO_CHAN_INFO_SAMP_FREQ:

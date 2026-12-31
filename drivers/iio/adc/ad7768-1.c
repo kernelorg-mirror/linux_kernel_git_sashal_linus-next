@@ -719,6 +719,9 @@ static int ad7768_calc_pga_gain(struct ad7768_state *st, int gain_int,
 	gain_nano = gain_int * NANO + gain_fract;
 	gain_nano = clamp(gain_nano, 0, ADAQ776X_GAIN_MAX_NANO);
 	tmp = DIV_ROUND_CLOSEST_ULL(gain_nano << precision, NANO);
+	if (!tmp)
+		return -EINVAL;
+
 	gain_nano = DIV_ROUND_CLOSEST(st->vref_uv, tmp);
 	if (st->chip->has_variable_aaf)
 		gain_nano = DIV_ROUND_CLOSEST_ULL(gain_nano * PERMYRIAD,
@@ -1131,6 +1134,8 @@ static int ad7768_write_raw(struct iio_dev *indio_dev,
 		else
 			gain_mode = ad7768_calc_pga_gain(st, val, val2,
 							 scan_type->realbits);
+		if (gain_mode < 0)
+			return gain_mode;
 
 		return ad7768_set_pga_gain(st, gain_mode);
 	}
