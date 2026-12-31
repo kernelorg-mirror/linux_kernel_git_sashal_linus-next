@@ -1469,6 +1469,9 @@ do_next_attr_loop:
 		if (mft_free_len >= sizeof(a->type) && a->type == AT_END)
 			continue;
 
+		if (mft_free_len < sizeof(a->type) + sizeof(a->length))
+			break;
+
 		attr_len = le32_to_cpu(a->length);
 		if (!attr_len ||
 		    attr_len < offsetof(struct attr_record, data.resident.reserved) +
@@ -1649,6 +1652,37 @@ int ntfs_attr_lookup(const __le32 type, const __le16 *name,
 				ctx);
 	return ntfs_external_attr_find(type, name, name_len, ic, lowest_vcn,
 			val, val_len, ctx);
+}
+
+/*
+ * Instance numbers are 16 bits and wrap, so skip those which another attribute
+ * in this mft record still uses. @new is the attribute being given a number.
+ */
+static __le16 ntfs_attr_new_instance(struct mft_record *m,
+				     const struct attr_record *new)
+{
+	u16 instance = le16_to_cpu(m->next_attr_instance);
+	u8 *end = (u8 *)m + le32_to_cpu(m->bytes_in_use);
+	struct attr_record *a;
+	u32 len;
+
+again:
+	for (a = (void *)m + le16_to_cpu(m->attrs_offset);
+	     (u8 *)a + offsetofend(struct attr_record, instance) <= end &&
+	     a->type != AT_END;
+	     a = (void *)a + len) {
+		if (a != new && le16_to_cpu(a->instance) == instance) {
+			instance++;
+			goto again;
+		}
+		/* The records after @new have not been checked by a lookup. */
+		len = le32_to_cpu(a->length);
+		if (len < offsetofend(struct attr_record, instance) ||
+		    len > end - (u8 *)a)
+			break;
+	}
+	m->next_attr_instance = cpu_to_le16(instance + 1);
+	return cpu_to_le16(instance);
 }
 
 /**
@@ -2625,7 +2659,7 @@ int ntfs_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
 				sizeof(a->data.resident.reserved))) : cpu_to_le16(0);
 
 	a->flags = flags;
-	a->instance = m->next_attr_instance;
+	a->instance = ntfs_attr_new_instance(m, a);
 	a->data.resident.value_length = cpu_to_le32(size);
 	a->data.resident.value_offset = cpu_to_le16(length - ((size + 7) & ~7));
 	if (val)
@@ -2639,8 +2673,6 @@ int ntfs_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
 	if (name_len)
 		memcpy((u8 *)a + le16_to_cpu(a->name_offset),
 				name, sizeof(__le16) * name_len);
-	m->next_attr_instance =
-		cpu_to_le16((le16_to_cpu(m->next_attr_instance) + 1) & 0xffff);
 	if (ni->nr_extents == -1)
 		base_ni = ni->ext.base_ntfs_ino;
 	else
@@ -2754,7 +2786,7 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
 					      data.non_resident.compressed_size) +
 			csize_len);
 	a->flags = flags;
-	a->instance = m->next_attr_instance;
+	a->instance = ntfs_attr_new_instance(m, a);
 	a->data.non_resident.lowest_vcn = cpu_to_le64(lowest_vcn);
 	a->data.non_resident.mapping_pairs_offset = cpu_to_le16(length - dataruns_size);
 	/*
@@ -2776,8 +2808,6 @@ static int ntfs_non_resident_attr_record_add(struct ntfs_inode *ni, __le32 type,
 	if (name_len)
 		memcpy((u8 *)a + le16_to_cpu(a->name_offset),
 				name, sizeof(__le16) * name_len);
-	m->next_attr_instance =
-		cpu_to_le16((le16_to_cpu(m->next_attr_instance) + 1) & 0xffff);
 	if (ni->nr_extents == -1)
 		base_ni = ni->ext.base_ntfs_ino;
 	else
@@ -3540,7 +3570,7 @@ int ntfs_attr_map_whole_runlist(struct ntfs_inode *ni)
 		ntfs_error(sb, "Couldn't find attribute for runlist mapping");
 		goto err_out;
 	}
-	if (not_mapped && highest_vcn && highest_vcn != last_vcn - 1) {
+	if (not_mapped && highest_vcn != last_vcn - 1) {
 		err = -EIO;
 		ntfs_error(sb,
 			"Failed to load full runlist: inode: %llu highest_vcn: 0x%llx last_vcn: 0x%llx",
@@ -3638,9 +3668,7 @@ int ntfs_attr_record_move_to(struct ntfs_attr_search_ctx *ctx, struct ntfs_inode
 		goto put_err_out;
 	}
 	memcpy(nctx->attr, a, le32_to_cpu(a->length));
-	nctx->attr->instance = nctx->mrec->next_attr_instance;
-	nctx->mrec->next_attr_instance =
-		cpu_to_le16((le16_to_cpu(nctx->mrec->next_attr_instance) + 1) & 0xffff);
+	nctx->attr->instance = ntfs_attr_new_instance(nctx->mrec, nctx->attr);
 	err = ntfs_attr_record_resize(ctx->mrec, a, 0);
 	if (err) {
 		err = -EFSCORRUPTED;
@@ -4991,9 +5019,16 @@ rollback_locked:
 		ni->runlist.rl = NULL;
 		ntfs_error(sb, "Couldn't truncate runlist. Rollback failed");
 	} else {
-		/* Restore mapping pairs. */
-		if (__ntfs_attr_update_mapping_pairs(ni, 0, ni, true))
+		/*
+		 * Restore mapping pairs.  Do not defer the attribute list
+		 * update: a deferred update can give up after the attribute
+		 * header was rewritten, which leaves mapping_pairs_offset
+		 * pointing at bytes that are not mapping pairs.
+		 */
+		if (ntfs_attr_update_mapping_pairs_locked(ni, 0, ni)) {
 			ntfs_error(sb, "Failed to restore old mapping pairs");
+			NVolSetErrors(vol);
+		}
 
 		if (NInoSparse(ni) || NInoCompressed(ni)) {
 			ni->itype.compressed.size =  org_compressed_size;
@@ -5991,17 +6026,9 @@ int ntfs_non_resident_attr_collapse_range(struct ntfs_inode *ni, s64 start_vcn, 
 			ni->initialized_size = ntfs_cluster_to_bytes(vol, start_vcn);
 	}
 
-	if (ni->allocated_size > 0) {
-		ret = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
-		if (ret) {
-			up_write(&ni->runlist.lock);
-			goto out_rl;
-		}
-	}
-	up_write(&ni->runlist.lock);
-
 	ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
 	if (IS_ERR(ctx)) {
+		up_write(&ni->runlist.lock);
 		ret = PTR_ERR(ctx);
 		ctx = NULL;
 		goto out_rl;
@@ -6009,14 +6036,44 @@ int ntfs_non_resident_attr_collapse_range(struct ntfs_inode *ni, s64 start_vcn, 
 
 	ret = ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
 			       CASE_SENSITIVE, 0, NULL, 0, ctx);
-	if (ret)
+	if (ret) {
+		up_write(&ni->runlist.lock);
 		goto out_ctx;
+	}
 
+	/*
+	 * Store the sizes before the mapping pairs update stores
+	 * allocated_size. If the update fails half way, they must not be
+	 * above allocated_size, or the inode does not load after a mount.
+	 */
 	ctx->attr->data.non_resident.data_size = cpu_to_le64(ni->data_size);
 	ctx->attr->data.non_resident.initialized_size = cpu_to_le64(ni->initialized_size);
-	if (ni->allocated_size == 0)
-		ntfs_attr_make_resident(ni, ctx);
 	mark_mft_record_dirty(ctx->ntfs_ino);
+	ntfs_attr_put_search_ctx(ctx);
+	ctx = NULL;
+
+	/*
+	 * Do this even if no clusters are left: it removes the other extents
+	 * of the attribute, which ntfs_attr_make_resident() below does not.
+	 */
+	ret = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
+	if (ret) {
+		up_write(&ni->runlist.lock);
+		goto out_rl;
+	}
+
+	/* This is optional, so a failure leaves the attribute non-resident. */
+	if (ni->allocated_size == 0) {
+		ctx = ntfs_attr_get_search_ctx(base_ni, NULL);
+		if (IS_ERR(ctx)) {
+			ctx = NULL;
+		} else if (!ntfs_attr_lookup(ni->type, ni->name, ni->name_len,
+					     CASE_SENSITIVE, 0, NULL, 0, ctx)) {
+			ntfs_attr_make_resident(ni, ctx);
+			mark_mft_record_dirty(ctx->ntfs_ino);
+		}
+	}
+	up_write(&ni->runlist.lock);
 
 	ret = ntfs_cluster_free_from_rl(vol, punch_rl);
 	if (ret)
