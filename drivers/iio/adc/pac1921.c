@@ -792,8 +792,8 @@ static ssize_t pac1921_write_shunt_resistor(struct iio_dev *indio_dev,
 					    const char *buf, size_t len)
 {
 	struct pac1921_priv *priv = iio_priv(indio_dev);
-	u32 rshunt_uohm;
 	int val, val_fract;
+	s64 rshunt_uOhm;
 	int ret;
 
 	if (chan->channel != PAC1921_CHAN_CURRENT)
@@ -803,20 +803,22 @@ static ssize_t pac1921_write_shunt_resistor(struct iio_dev *indio_dev,
 	if (ret)
 		return ret;
 
-	/*
-	 * This check validates the shunt is not zero and does not surpass
-	 * INT_MAX. The check is done before calculating in order to avoid
-	 * val * MICRO overflowing.
-	 */
-	if ((!val && !val_fract) || val > INT_MAX / MICRO ||
-	    (val == INT_MAX / MICRO && val_fract > INT_MAX % MICRO))
+	/* This check validates the shunt is not zero */
+	if (!val && !val_fract)
 		return -EINVAL;
 
-	rshunt_uohm = val * MICRO + val_fract;
+	rshunt_uOhm = (s64)val * MICRO + val_fract;
+
+	/*
+	 * The scale calculation uses the shunt resistance as a positive
+	 * integer divisor.
+	 */
+	if (rshunt_uOhm < 0 || rshunt_uOhm > INT_MAX)
+		return -ERANGE;
 
 	guard(mutex)(&priv->lock);
 
-	priv->rshunt_uohm = rshunt_uohm;
+	priv->rshunt_uohm = rshunt_uOhm;
 
 	pac1921_calc_current_scales(priv);
 

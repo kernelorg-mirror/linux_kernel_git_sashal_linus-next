@@ -21,6 +21,7 @@
 #include <linux/iopoll.h>
 #include <linux/regulator/consumer.h>
 #include <linux/spi/spi.h>
+#include <linux/unaligned.h>
 #include <linux/units.h>
 #include <linux/util_macros.h>
 
@@ -455,12 +456,12 @@ static int mcp3564_write_8bits(struct mcp3564_state *adc, u8 reg, u8 val)
 
 static int mcp3564_write_24bits(struct mcp3564_state *adc, u8 reg, u32 val)
 {
-	__be32 val_be;
+	u8 buf[4];
 
-	val |= (mcp3564_cmd_write(adc->dev_addr, reg) << 24);
-	val_be = cpu_to_be32(val);
+	buf[0] = mcp3564_cmd_write(adc->dev_addr, reg);
+	put_unaligned_be24(val, &buf[1]);
 
-	return spi_write_then_read(adc->spi, &val_be, sizeof(val_be), NULL, 0);
+	return spi_write_then_read(adc->spi, buf, sizeof(buf), NULL, 0);
 }
 
 static int mcp3564_fast_cmd(struct mcp3564_state *adc, u8 fast_cmd)

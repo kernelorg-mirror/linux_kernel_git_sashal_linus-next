@@ -464,7 +464,7 @@ static int adxl345_set_inact_time(struct adxl345_state *st, u32 val_int,
 {
 	if (val_int > 0) {
 		/* Time >= 1s, inactivity */
-		return adxl345_set_inactivity_time(st, val_int);
+		return adxl345_set_inactivity_time(st, min(val_int, U8_MAX));
 	} else if (val_int == 0) {
 		if (val_fract > 0) {
 			/* Time < 1s, free-fall */
@@ -1445,14 +1445,14 @@ static int adxl345_write_event_value(struct iio_dev *indio_dev,
 				     int val, int val2)
 {
 	struct adxl345_state *st = iio_priv(indio_dev);
-	int ret;
+	int ret, ret2;
+
+	if (info == IIO_EV_INFO_SCALE)
+		return -EINVAL;
 
 	ret = adxl345_set_measure_en(st, false);
 	if (ret)
 		return ret;
-
-	if (info == IIO_EV_INFO_SCALE)
-		return -EINVAL;
 
 	switch (type) {
 	case IIO_EV_TYPE_MAG:
@@ -1460,49 +1460,39 @@ static int adxl345_write_event_value(struct iio_dev *indio_dev,
 					      ADXL345_ACTIVITY,
 					      ADXL345_INACTIVITY,
 					      val, val2);
-		if (ret)
-			return ret;
 		break;
 	case IIO_EV_TYPE_MAG_ADAPTIVE:
 		ret = adxl345_write_mag_value(st, dir, info,
 					      ADXL345_ACTIVITY_AC,
 					      ADXL345_INACTIVITY_AC,
 					      val, val2);
-		if (ret)
-			return ret;
 		break;
 	case IIO_EV_TYPE_GESTURE:
 		switch (info) {
 		case IIO_EV_INFO_VALUE:
 			ret = regmap_write(st->regmap, ADXL345_REG_THRESH_TAP,
 					   min(val, 0xFF));
-			if (ret)
-				return ret;
 			break;
 		case IIO_EV_INFO_TIMEOUT:
 			ret = adxl345_set_tap_duration(st, val, val2);
-			if (ret)
-				return ret;
 			break;
 		case IIO_EV_INFO_RESET_TIMEOUT:
 			ret = adxl345_set_tap_window(st, val, val2);
-			if (ret)
-				return ret;
 			break;
 		case IIO_EV_INFO_TAP2_MIN_DELAY:
 			ret = adxl345_set_tap_latent(st, val, val2);
-			if (ret)
-				return ret;
 			break;
 		default:
-			return -EINVAL;
+			ret = -EINVAL;
 		}
 		break;
 	default:
-		return -EINVAL;
+		ret = -EINVAL;
 	}
 
-	return adxl345_set_measure_en(st, true);
+	ret2 = adxl345_set_measure_en(st, true);
+
+	return ret ?: ret2;
 }
 
 static int adxl345_reg_access(struct iio_dev *indio_dev, unsigned int reg,
@@ -1831,6 +1821,7 @@ static irqreturn_t adxl345_irq_handler(int irq, void *p)
 {
 	struct iio_dev *indio_dev = p;
 	struct adxl345_state *st = iio_priv(indio_dev);
+	unsigned int act_ctrl;
 	unsigned int regval;
 	enum iio_modifier tap_dir = IIO_NO_MOD;
 	enum iio_modifier act_dir = IIO_NO_MOD;
@@ -1842,8 +1833,12 @@ static irqreturn_t adxl345_irq_handler(int irq, void *p)
 	if (ret)
 		return IRQ_NONE;
 
+	ret = regmap_read(st->regmap, ADXL345_REG_ACT_INACT_CTRL, &act_ctrl);
+	if (ret)
+		return IRQ_NONE;
+
 	if (FIELD_GET(ADXL345_REG_TAP_AXIS_MSK, axis_ctrl) ||
-	    FIELD_GET(ADXL345_ACT_XYZ_EN, axis_ctrl)) {
+	    FIELD_GET(ADXL345_ACT_XYZ_EN, act_ctrl)) {
 		ret = regmap_read(st->regmap, ADXL345_REG_ACT_TAP_STATUS, &regval);
 		if (ret)
 			return IRQ_NONE;

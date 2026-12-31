@@ -143,7 +143,7 @@
  * @client: I2C client of the device
  * @lock: Internal mutex for multiple reads for single measurement
  * @regmap: Regmap of the device
- * @emissivity: Object emissivity from 0 to 1000 where 1000 = 1.
+ * @emissivity: Object emissivity from 1 to 1000 where 1000 = 1.
  * @mtyp: Measurement type physical sensor configuration for extended range
  *        calculations
  * @object_ambient_temperature: Ambient temperature at object (might differ of
@@ -1058,10 +1058,14 @@ static int mlx90632_write_raw(struct iio_dev *indio_dev,
 
 	switch (mask) {
 	case IIO_CHAN_INFO_CALIBEMISSIVITY:
-		/* Confirm we are within 0 and 1.0 */
-		if (val < 0 || val2 < 0 || val > 1 ||
-		    (val == 1 && val2 != 0))
+		/* Accept only positive values */
+		if (val < 0 || val2 < 0)
 			return -EINVAL;
+
+		/* Confirm we are within 0.001 and 1.0 */
+		if (val > 1 || (val == 1 && val2 != 0) || (val == 0 && val2 < 1000))
+			return -ERANGE;
+
 		data->emissivity = val * 1000 + val2 / 1000;
 		return 0;
 	case IIO_CHAN_INFO_CALIBAMBIENT:

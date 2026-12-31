@@ -14,12 +14,14 @@
  */
 
 #include <linux/bitfield.h>
+#include <linux/cleanup.h>
 #include <linux/delay.h>
 #include <linux/err.h>
 #include <linux/i2c.h>
 #include <linux/iio/iio.h>
 #include <linux/iio/sysfs.h>
 #include <linux/module.h>
+#include <linux/mutex.h>
 #include <linux/property.h>
 #include <linux/regulator/consumer.h>
 
@@ -83,6 +85,7 @@ enum mcp4728_scale {
 
 struct mcp4728_data {
 	struct i2c_client *client;
+	struct mutex lock; /* protects chdata, powerdown, and I2C transfers */
 	bool powerdown;
 	int scales_avail[MCP4728_N_SCALES * 2];
 	struct mcp4728_channel_data chdata[MCP4728_N_CHANNELS];
@@ -121,6 +124,8 @@ static ssize_t mcp4728_store_eeprom(struct device *dev,
 
 	if (!state)
 		return 0;
+
+	guard(mutex)(&data->lock);
 
 	outbuf[0] = FIELD_PREP(MCP4728_CMD_MASK, MCP4728_SW_CMD);
 
@@ -182,10 +187,9 @@ static const struct attribute_group mcp4728_attribute_group = {
 	.attrs = mcp4728_attributes,
 };
 
-static int mcp4728_program_channel_cfg(int channel, struct iio_dev *indio_dev)
+static int mcp4728_program_channel_cfg(struct mcp4728_data *data, int channel,
+				       const struct mcp4728_channel_data *ch)
 {
-	struct mcp4728_data *data	= iio_priv(indio_dev);
-	struct mcp4728_channel_data *ch = &data->chdata[channel];
 	u8 outbuf[3];
 	int ret;
 
@@ -220,6 +224,8 @@ static int mcp4728_get_powerdown_mode(struct iio_dev *indio_dev,
 {
 	struct mcp4728_data *data = iio_priv(indio_dev);
 
+	guard(mutex)(&data->lock);
+
 	return data->chdata[chan->channel].pd_mode;
 }
 
@@ -228,6 +234,8 @@ static int mcp4728_set_powerdown_mode(struct iio_dev *indio_dev,
 				      unsigned int mode)
 {
 	struct mcp4728_data *data = iio_priv(indio_dev);
+
+	guard(mutex)(&data->lock);
 
 	data->chdata[chan->channel].pd_mode = mode;
 
@@ -240,6 +248,8 @@ static ssize_t mcp4728_read_powerdown(struct iio_dev *indio_dev,
 				      char *buf)
 {
 	struct mcp4728_data *data = iio_priv(indio_dev);
+
+	guard(mutex)(&data->lock);
 
 	return sysfs_emit(buf, "%d\n", data->powerdown);
 }
@@ -333,8 +343,8 @@ static int mcp4728_find_matching_scale(struct mcp4728_data *data, int val,
 	return -EINVAL;
 }
 
-static int mcp4728_set_scale(int channel, struct mcp4728_data *data, int val,
-			     int val2)
+static int mcp4728_set_scale(struct mcp4728_data *data,
+			     struct mcp4728_channel_data *ch, int val, int val2)
 {
 	int scale = mcp4728_find_matching_scale(data, val, val2);
 
@@ -343,15 +353,15 @@ static int mcp4728_set_scale(int channel, struct mcp4728_data *data, int val,
 
 	switch (scale) {
 	case MCP4728_SCALE_VDD:
-		data->chdata[channel].ref_mode = MCP4728_VREF_EXTERNAL_VDD;
+		ch->ref_mode = MCP4728_VREF_EXTERNAL_VDD;
 		return 0;
 	case MCP4728_SCALE_VINT_NO_GAIN:
-		data->chdata[channel].ref_mode = MCP4728_VREF_INTERNAL_2048mV;
-		data->chdata[channel].g_mode   = MCP4728_GAIN_X1;
+		ch->ref_mode = MCP4728_VREF_INTERNAL_2048mV;
+		ch->g_mode = MCP4728_GAIN_X1;
 		return 0;
 	case MCP4728_SCALE_VINT_GAIN_X2:
-		data->chdata[channel].ref_mode = MCP4728_VREF_INTERNAL_2048mV;
-		data->chdata[channel].g_mode   = MCP4728_GAIN_X2;
+		ch->ref_mode = MCP4728_VREF_INTERNAL_2048mV;
+		ch->g_mode = MCP4728_GAIN_X2;
 		return 0;
 	default:
 		return -EINVAL;
@@ -363,6 +373,8 @@ static int mcp4728_read_raw(struct iio_dev *indio_dev,
 			    int *val2, long mask)
 {
 	struct mcp4728_data *data = iio_priv(indio_dev);
+
+	guard(mutex)(&data->lock);
 
 	switch (mask) {
 	case IIO_CHAN_INFO_RAW:
@@ -380,23 +392,39 @@ static int mcp4728_write_raw(struct iio_dev *indio_dev,
 			     int val2, long mask)
 {
 	struct mcp4728_data *data = iio_priv(indio_dev);
+	struct mcp4728_channel_data ch;
 	int ret;
+
+	guard(mutex)(&data->lock);
+
+	/*
+	 * Stage the update in a local copy so data->chdata[] stays intact if
+	 * the I2C transfer fails.
+	 */
+	ch = data->chdata[chan->channel];
 
 	switch (mask) {
 	case IIO_CHAN_INFO_RAW:
 		if (val < 0 || val > GENMASK(MCP4728_RESOLUTION - 1, 0))
 			return -EINVAL;
-		data->chdata[chan->channel].dac_value = val;
-		return mcp4728_program_channel_cfg(chan->channel, indio_dev);
+
+		ch.dac_value = val;
+		break;
 	case IIO_CHAN_INFO_SCALE:
-		ret = mcp4728_set_scale(chan->channel, data, val, val2);
+		ret = mcp4728_set_scale(data, &ch, val, val2);
 		if (ret)
 			return ret;
-
-		return mcp4728_program_channel_cfg(chan->channel, indio_dev);
+		break;
 	default:
 		return -EINVAL;
 	}
+
+	ret = mcp4728_program_channel_cfg(data, chan->channel, &ch);
+	if (ret)
+		return ret;
+
+	data->chdata[chan->channel] = ch;
+	return 0;
 }
 
 static void mcp4728_init_scale_avail(enum mcp4728_scale scale, int vref_mv,
@@ -458,12 +486,14 @@ static int mcp4728_suspend(struct device *dev)
 	struct iio_dev *indio_dev = dev_get_drvdata(dev);
 	struct mcp4728_data *data = iio_priv(indio_dev);
 	unsigned int i;
+	int err;
+
+	guard(mutex)(&data->lock);
 
 	data->powerdown = true;
 
 	for (i = 0; i < MCP4728_N_CHANNELS; i++) {
-		int err = mcp4728_program_channel_cfg(i, indio_dev);
-
+		err = mcp4728_program_channel_cfg(data, i, &data->chdata[i]);
 		if (err)
 			return err;
 	}
@@ -474,14 +504,16 @@ static int mcp4728_resume(struct device *dev)
 {
 	struct iio_dev *indio_dev = dev_get_drvdata(dev);
 	struct mcp4728_data *data = iio_priv(indio_dev);
-	int err			  = 0;
 	unsigned int i;
+	int err = 0;
+	int ret;
+
+	guard(mutex)(&data->lock);
 
 	data->powerdown = false;
 
 	for (i = 0; i < MCP4728_N_CHANNELS; i++) {
-		int ret = mcp4728_program_channel_cfg(i, indio_dev);
-
+		ret = mcp4728_program_channel_cfg(data, i, &data->chdata[i]);
 		if (ret)
 			err = ret;
 	}
@@ -536,6 +568,10 @@ static int mcp4728_probe(struct i2c_client *client)
 	data = iio_priv(indio_dev);
 	i2c_set_clientdata(client, indio_dev);
 	data->client = client;
+
+	ret = devm_mutex_init(&client->dev, &data->lock);
+	if (ret)
+		return ret;
 
 	ret = devm_regulator_get_enable_read_voltage(&client->dev, "vdd");
 	if (ret < 0)

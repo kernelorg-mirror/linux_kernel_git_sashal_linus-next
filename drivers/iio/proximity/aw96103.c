@@ -585,7 +585,6 @@ static int aw96103_cfg_all_loaded(const struct firmware *cont,
 
 	aw_bin->len = cont->size;
 	memcpy(aw_bin->data, cont->data, cont->size);
-	release_firmware(cont);
 	ret = aw96103_parsing_bin_file(aw_bin);
 	if (ret)
 		return ret;
@@ -601,10 +600,12 @@ static void aw96103_cfg_update(const struct firmware *fw, void *data)
 	if (fw && fw->data) {
 		ret = aw96103_cfg_all_loaded(fw, aw96103);
 	} else {
-		release_firmware(fw);
 		dev_warn(aw96103->dev, "No firmware, using the default configuration\n");
 		ret = -ENOENT;
 	}
+
+	release_firmware(fw);
+
 	/*
 	 * If loading the register configuration file fails,
 	 * load the default register configuration in the driver to
