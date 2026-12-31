@@ -152,6 +152,18 @@ void ksmbd_vfs_query_maximal_access(const struct mnt_idmap *idmap,
 	dput(parent);
 }
 
+/* Creating a file needs FILE_ADD_FILE, which has the value of FILE_WRITE_DATA. */
+static int ksmbd_vfs_check_create_access(struct ksmbd_work *work,
+					 const struct path *parent, bool is_dir)
+{
+	struct ksmbd_user *user = work->sess->user;
+	__le32 daccess = is_dir ? FILE_ADD_SUBDIRECTORY_LE : FILE_WRITE_DATA_LE;
+
+	return smb_check_perm_dacl(work->conn, parent, &daccess, daccess,
+				   user->uid, ksmbd_user_authenticated(user),
+				   true);
+}
+
 /**
  * ksmbd_vfs_create() - vfs helper for smb create file
  * @work:	work
@@ -176,6 +188,10 @@ int ksmbd_vfs_create(struct ksmbd_work *work, const char *name, umode_t mode)
 		return err;
 	}
 
+	err = ksmbd_vfs_check_create_access(work, &path, false);
+	if (err)
+		goto out;
+
 	mode |= S_IFREG;
 	err = vfs_create(mnt_idmap(path.mnt), dentry, mode, NULL);
 	if (!err) {
@@ -185,6 +201,7 @@ int ksmbd_vfs_create(struct ksmbd_work *work, const char *name, umode_t mode)
 		pr_err("File(%s): creation failed (err:%d)\n", name, err);
 	}
 
+out:
 	end_creating_path(&path, dentry);
 	return err;
 }
@@ -212,6 +229,12 @@ int ksmbd_vfs_mkdir(struct ksmbd_work *work, const char *name, umode_t mode)
 		if (err != -EEXIST)
 			ksmbd_debug(VFS, "path create failed for %s, err %d\n",
 				    name, err);
+		return err;
+	}
+
+	err = ksmbd_vfs_check_create_access(work, &path, true);
+	if (err) {
+		end_creating_path(&path, dentry);
 		return err;
 	}
 
@@ -290,7 +313,7 @@ static int ksmbd_vfs_stream_read(struct ksmbd_file *fp, char *buf, loff_t *pos,
 
 	if (v_len - *pos < count)
 		count = v_len - *pos;
-	fp->stream.pos = v_len;
+	fp->stream.pos = *pos + count;
 
 	memcpy(buf, &stream_buf[*pos], count);
 
@@ -396,7 +419,7 @@ int ksmbd_vfs_read(struct ksmbd_work *work, struct ksmbd_file *fp, size_t count,
 		return nbytes;
 	}
 
-	filp->f_pos = *pos;
+	atomic64_set(&fp->pos, *pos);
 	ksmbd_counter_add(KSMBD_COUNTER_READ_BYTES, (s64)nbytes);
 	return nbytes;
 }
@@ -413,6 +436,20 @@ static int ksmbd_vfs_stream_write(struct ksmbd_file *fp, char *buf, loff_t *pos,
 
 	ksmbd_debug(VFS, "write stream data pos : %llu, count : %zd\n",
 		    *pos, count);
+
+	/* A write of no data changes nothing, but the stream has to exist */
+	if (!count) {
+		saved_cred = override_creds(fp->filp->f_cred);
+		v_len = ksmbd_vfs_casexattr_len(idmap, fp->filp->f_path.dentry,
+						fp->stream.name,
+						fp->stream.size, NULL);
+		revert_creds(saved_cred);
+		/*
+		 * The length is negative if the stream was deleted or cannot
+		 * be read. An empty stream has the length 0.
+		 */
+		return v_len < 0 ? v_len : 0;
+	}
 
 	if (*pos < 0 || *pos >= XATTR_SIZE_MAX) {
 		pr_err("stream write position %lld is out of bounds\n",	*pos);
@@ -592,7 +629,7 @@ int ksmbd_vfs_write(struct ksmbd_work *work, struct ksmbd_file *fp,
 		goto out;
 	}
 
-	filp->f_pos = *pos;
+	atomic64_set(&fp->pos, *pos);
 	*written = err;
 	err = 0;
 	if (sync) {
@@ -649,6 +686,18 @@ int ksmbd_vfs_fsync(struct ksmbd_work *work, u64 fid, u64 p_id)
 	return err;
 }
 
+static int ksmbd_vfs_check_delete_access(struct ksmbd_work *work,
+					 const struct path *path)
+{
+	struct ksmbd_user *user = work->sess->user;
+	__le32 daccess = FILE_DELETE_LE;
+
+	/* The parent can grant DELETE through FILE_DELETE_CHILD. */
+	return smb_check_perm_dacl(work->conn, path, &daccess, FILE_DELETE_LE,
+				   user->uid, ksmbd_user_authenticated(user),
+				   false);
+}
+
 /**
  * ksmbd_vfs_remove_file() - vfs helper for smb rmdir or unlink
  * @work:	work
@@ -669,6 +718,10 @@ int ksmbd_vfs_remove_file(struct ksmbd_work *work, const struct path *path)
 		err = -ENOENT;
 		goto out_err;
 	}
+
+	err = ksmbd_vfs_check_delete_access(work, path);
+	if (err)
+		goto out_err;
 
 	idmap = mnt_idmap(path->mnt);
 	if (S_ISDIR(d_inode(path->dentry)->i_mode)) {
@@ -814,31 +867,30 @@ retry:
 		goto out3;
 	}
 
-	/*
-	 * See MS-FSA 2.1.5.15.12.
-	 * An overwrite rename must fail with STATUS_ACCESS_DENIED if the
-	 * existing target still has a non-POSIX open.
-	 */
+	/* Renames to the same file need no target check (MS-FSA 2.1.5.15.12). */
 	if (!(flags & (RENAME_NOREPLACE | RENAME_EXCHANGE)) &&
 	    d_inode(rd.new_dentry) &&
-	    d_inode(rd.new_dentry) != d_inode(old_child) &&
-	    ksmbd_has_other_nonposix_open(rd.new_dentry)) {
-		err = -EACCES;
-		goto out3;
-	}
+	    d_inode(rd.new_dentry) != d_inode(old_child)) {
+		struct path target = {
+			.mnt = new_path.mnt,
+			.dentry = rd.new_dentry,
+		};
 
-	/*
-	 * An overwrite rename does not replace a directory or a read-only
-	 * file. A POSIX rename follows the POSIX rules instead.
-	 */
-	if (!old_fp->is_posix_ctxt &&
-	    !(flags & (RENAME_NOREPLACE | RENAME_EXCHANGE)) &&
-	    d_inode(rd.new_dentry) &&
-	    d_inode(rd.new_dentry) != d_inode(old_child) &&
-	    (d_is_dir(rd.new_dentry) ||
-	     ksmbd_vfs_is_readonly(work, rd.mnt_idmap, rd.new_dentry))) {
-		err = -EACCES;
-		goto out3;
+		if (ksmbd_has_other_nonposix_open(target.dentry)) {
+			err = -EACCES;
+			goto out3;
+		}
+
+		if (!old_fp->is_posix_ctxt &&
+		    (d_is_dir(target.dentry) ||
+		     ksmbd_vfs_is_readonly(work, rd.mnt_idmap, target.dentry))) {
+			err = -EACCES;
+			goto out3;
+		}
+
+		err = ksmbd_vfs_check_delete_access(work, &target);
+		if (err)
+			goto out3;
 	}
 
 	err = ksmbd_vfs_check_rename_share(old_path);
@@ -967,7 +1019,7 @@ ssize_t ksmbd_vfs_getxattr(const struct mnt_idmap *idmap,
 
 	*xattr_buf = NULL;
 	xattr_len = ksmbd_vfs_xattr_len(idmap, dentry, xattr_name);
-	if (xattr_len < 0)
+	if (xattr_len <= 0)
 		return xattr_len;
 
 	buf = kmalloc(xattr_len + 1, KSMBD_DEFAULT_GFP);
@@ -1067,7 +1119,7 @@ int ksmbd_vfs_zero_data(struct ksmbd_work *work, struct ksmbd_file *fp,
 		return -EINVAL;
 
 	smb_break_all_levII_oplock(work, fp, 1);
-	if (!work->tcon->posix_extensions) {
+	if (!fp->is_posix_ctxt) {
 		loff_t size = i_size_read(file_inode(fp->filp));
 
 		if (off < size) {
@@ -1126,7 +1178,7 @@ int ksmbd_vfs_zero_holes(struct ksmbd_file *fp)
 	struct file *f = fp->filp;
 	const struct cred *saved_cred;
 	loff_t size, pos = 0;
-	char *zero_buf;
+	char *zero_buf = NULL;
 	int err;
 
 	err = file_write_and_wait(f);
@@ -1142,10 +1194,6 @@ int ksmbd_vfs_zero_holes(struct ksmbd_file *fp)
 	 * reports as holes. Write zeroes into each hole so that clearing the
 	 * sparse attribute leaves the file fully allocated.
 	 */
-	zero_buf = kvzalloc(SZ_64K, GFP_KERNEL);
-	if (!zero_buf)
-		return -ENOMEM;
-
 	saved_cred = override_creds(f->f_cred);
 	while (pos < size) {
 		loff_t data, hole;
@@ -1155,6 +1203,16 @@ int ksmbd_vfs_zero_holes(struct ksmbd_file *fp)
 			break;
 		if (hole < 0) {
 			err = hole;
+			goto out;
+		}
+
+		/*
+		 * Filling a hole writes file data. FSCTL_SET_SPARSE also takes
+		 * a handle that may only write attributes or append, so check
+		 * for FILE_WRITE_DATA here as for the other data writes.
+		 */
+		if (!(fp->daccess & FILE_WRITE_DATA_LE)) {
+			err = -EACCES;
 			goto out;
 		}
 
@@ -1169,6 +1227,14 @@ int ksmbd_vfs_zero_holes(struct ksmbd_file *fp)
 		if (data <= hole) {
 			err = -EIO;
 			goto out;
+		}
+
+		if (!zero_buf) {
+			zero_buf = kvzalloc(SZ_64K, GFP_KERNEL);
+			if (!zero_buf) {
+				err = -ENOMEM;
+				goto out;
+			}
 		}
 
 		pos = hole;
@@ -1201,7 +1267,7 @@ int ksmbd_vfs_trim_data(struct ksmbd_work *work, struct ksmbd_file *fp,
 	int err;
 
 	smb_break_all_levII_oplock(work, fp, 1);
-	if (!work->tcon->posix_extensions) {
+	if (!fp->is_posix_ctxt) {
 		loff_t size = i_size_read(file_inode(fp->filp));
 
 		if (off < size) {
@@ -2207,23 +2273,27 @@ int ksmbd_vfs_copy_file_ranges(struct ksmbd_work *work,
 
 	smb_break_all_levII_oplock(work, dst_fp, 1);
 
-	if (!work->tcon->posix_extensions) {
-		for (i = 0; i < chunk_count; i++) {
-			src_off = le64_to_cpu(chunks[i].SourceOffset);
-			dst_off = le64_to_cpu(chunks[i].TargetOffset);
-			len = le32_to_cpu(chunks[i].Length);
+	for (i = 0; i < chunk_count; i++) {
+		src_off = le64_to_cpu(chunks[i].SourceOffset);
+		dst_off = le64_to_cpu(chunks[i].TargetOffset);
+		len = le32_to_cpu(chunks[i].Length);
 
-			if (!ksmbd_vfs_copy_range_valid(src_off, len) ||
-			    !ksmbd_vfs_copy_range_valid(dst_off, len))
-				return -E2BIG;
+		if (!ksmbd_vfs_copy_range_valid(src_off, len) ||
+		    !ksmbd_vfs_copy_range_valid(dst_off, len))
+			return -E2BIG;
 
-			if (check_lock_range(src_fp->filp, src_off,
-					     src_off + len - 1, READ))
-				return -EAGAIN;
-			if (check_lock_range(dst_fp->filp, dst_off,
-					     dst_off + len - 1, WRITE))
-				return -EAGAIN;
-		}
+		/*
+		 * As in ksmbd_vfs_read() and ksmbd_vfs_write(), a stream and
+		 * an open with the POSIX create context skip the lock check.
+		 */
+		if (!ksmbd_stream_fd(src_fp) && !src_fp->is_posix_ctxt &&
+		    check_lock_range(src_fp->filp, src_off,
+				     src_off + len - 1, READ))
+			return -EAGAIN;
+		if (!ksmbd_stream_fd(dst_fp) && !dst_fp->is_posix_ctxt &&
+		    check_lock_range(dst_fp->filp, dst_off,
+				     dst_off + len - 1, WRITE))
+			return -EAGAIN;
 	}
 
 	if (ksmbd_stream_fd(src_fp)) {
@@ -2308,10 +2378,6 @@ int ksmbd_vfs_copy_file_ranges(struct ksmbd_work *work,
 		dst_off = le64_to_cpu(chunks[i].TargetOffset);
 		len = le32_to_cpu(chunks[i].Length);
 		copy_len = len;
-
-		if (!ksmbd_vfs_copy_range_valid(src_off, len) ||
-		    !ksmbd_vfs_copy_range_valid(dst_off, len))
-			return -E2BIG;
 
 		if (src_off > src_file_size || len > src_file_size - src_off) {
 			/*
@@ -2433,22 +2499,6 @@ out:
 	free_acl_state(&acl_state);
 	posix_acl_release(acls);
 	return rc;
-}
-
-int ksmbd_vfs_inherit_posix_acl(const struct mnt_idmap *idmap,
-				const struct path *path, struct inode *parent_inode)
-{
-	struct posix_acl *acls;
-
-	if (!IS_ENABLED(CONFIG_FS_POSIX_ACL))
-		return -EOPNOTSUPP;
-
-	acls = get_inode_acl(parent_inode, ACL_TYPE_DEFAULT);
-	if (IS_ERR_OR_NULL(acls))
-		return -ENOENT;
-
-	posix_acl_release(acls);
-	return 0;
 }
 
 void ksmbd_vfs_update_compressed_fattr(struct dentry *dentry, __le32 *fattr)

@@ -43,8 +43,11 @@ struct ksmbd_sd;
 struct smb_fattr {
 	kuid_t	cf_uid;
 	kgid_t	cf_gid;
+	kuid_t	cf_inode_uid;
+	kgid_t	cf_inode_gid;
 	umode_t	cf_mode;
 	bool	cf_posix_mode;
+	bool	cf_posix_only;
 	__le32 daccess;
 	struct posix_acl *cf_acls;
 	struct posix_acl *cf_dacls;
@@ -84,7 +87,8 @@ struct posix_acl_state {
 };
 
 int parse_sec_desc(const struct mnt_idmap *idmap, struct smb_ntsd *pntsd,
-		   int acl_len, struct smb_fattr *fattr, struct ksmbd_sd **psd);
+		   int acl_len, struct smb_fattr *fattr, struct ksmbd_sd **psd,
+		   bool strip_nfs_mode);
 int build_sec_desc(const struct mnt_idmap *idmap, struct smb_ntsd **pntsd,
 		   const struct ksmbd_sd *ppntsd, int addition_info,
 		   __u32 *secdesclen, struct smb_fattr *fattr);
@@ -93,9 +97,14 @@ void free_acl_state(struct posix_acl_state *state);
 void posix_state_to_acl(struct posix_acl_state *state,
 			struct posix_acl_entry *pace);
 int compare_sids(const struct smb_sid *ctsid, const struct smb_sid *cwsid);
+#if IS_ENABLED(CONFIG_KUNIT)
+bool ksmbd_acl_sid_equal(const struct smb_sid *left, const struct smb_sid *right,
+			 const struct smb_sid *dom);
+#endif
 bool smb_inherit_flags(int flags, bool is_dir);
+int smb_inherit_posix_acl(const struct path *path, umode_t create_mode, bool acl_xattr);
 int smb_inherit_dacl(struct ksmbd_conn *conn, const struct path *path,
-		     unsigned int uid, unsigned int gid);
+		     umode_t create_mode, bool authenticated);
 /* Missing, unsupported, unreadable, or stale SDs retain the POSIX fallback */
 static inline bool smb_no_stored_sd(int rc)
 {
