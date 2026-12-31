@@ -52,6 +52,8 @@ static const char *safe_name(const struct kobject *kobj, const char *orig_name)
 		if (name != orig_name)
 			kfree(name);
 		name = kasprintf(GFP_KERNEL, "%s#%i", orig_name, ++i);
+		if (!name)
+			return NULL;
 	}
 
 	if (name == orig_name) {
@@ -78,6 +80,8 @@ int __of_add_property_sysfs(struct device_node *np, struct property *pp)
 
 	sysfs_bin_attr_init(&pp->attr);
 	pp->attr.attr.name = safe_name(&np->kobj, pp->name);
+	if (!pp->attr.attr.name)
+		return -ENOMEM;
 	pp->attr.attr.mode = secure ? 0400 : 0444;
 	pp->attr.size = secure ? 0 : pp->length;
 	pp->attr.read = of_node_property_read;
@@ -90,6 +94,10 @@ int __of_add_property_sysfs(struct device_node *np, struct property *pp)
 void __of_sysfs_remove_bin_file(struct device_node *np, const struct property *prop)
 {
 	if (!IS_ENABLED(CONFIG_SYSFS))
+		return;
+
+	/* safe_name() failed, there is no file */
+	if (!prop->attr.attr.name)
 		return;
 
 	sysfs_remove_bin_file(&np->kobj, &prop->attr);
@@ -106,12 +114,8 @@ void __of_remove_property_sysfs(struct device_node *np, const struct property *p
 void __of_update_property_sysfs(struct device_node *np, struct property *newprop,
 		const struct property *oldprop)
 {
-	/* At early boot, bail out and defer setup to of_init() */
-	if (!of_kset)
-		return;
-
 	if (oldprop)
-		__of_sysfs_remove_bin_file(np, oldprop);
+		__of_remove_property_sysfs(np, oldprop);
 	__of_add_property_sysfs(np, newprop);
 }
 
@@ -124,6 +128,10 @@ int __of_attach_node_sysfs(struct device_node *np)
 
 	if (!IS_ENABLED(CONFIG_SYSFS) || !of_kset)
 		return 0;
+
+	/* The parent could not be added to sysfs */
+	if (np->parent && !of_node_is_attached(np->parent))
+		return -ENOENT;
 
 	np->kobj.kset = of_kset;
 	if (!np->parent) {
@@ -162,7 +170,6 @@ void __of_detach_node_sysfs(struct device_node *np)
 		for_each_property_of_node(np, pp)
 			__of_sysfs_remove_bin_file(np, pp);
 		kobject_del(&np->kobj);
+		of_node_put(np);
 	}
-
-	of_node_put(np);
 }
